@@ -9,6 +9,7 @@
 <p align="center">
   <a href="https://github.com/SyberFoxx/gamehost/actions/workflows/ci.yml"><img src="https://github.com/SyberFoxx/gamehost/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/SyberFoxx/gamehost/releases"><img src="https://img.shields.io/github/v/release/SyberFoxx/gamehost?color=0EA5E9&amp;logo=github&amp;logoColor=white" alt="Release"></a>
+  <a href="https://syberfoxx.github.io/gamehost/"><img src="https://img.shields.io/badge/Website-syberfoxx.github.io-38BDF8?logo=githubpages&amp;logoColor=0B1016" alt="Website"></a>
   <img src="https://img.shields.io/github/languages/top/SyberFoxx/gamehost?color=00ADD8&amp;logo=go&amp;logoColor=white" alt="Language: Go">
   <img src="https://img.shields.io/badge/Go-1.26%2E10-0284C7?logo=go&amp;logoColor=white" alt="Go version">
   <img src="https://img.shields.io/badge/Interface-CLI%20%2B%20TUI-38BDF8?logo=gnometerminal&amp;logoColor=0B1016" alt="Interface: CLI and TUI">
