@@ -14,6 +14,13 @@ Images referenced by the root `README.md`. All artwork shares one palette: white
 | `demo-lobby.gif` | the lobby on a running instance, arrow keys only | `vhs tapes/lobby.tape` |
 | `demo-control.gif` | `list`, `status` and `stop` on three games | `vhs tapes/control.tape` |
 | `panel.png` | web panel with a live log stream | `gamehost serve`, captured at 1400x830 with a headless browser |
+| `og.png` | 1200x630 card for link previews | `./site/og.sh`, rendered from `site/og.html` |
+| `og-source.png` | art behind the og card | generated from the prompt recorded in `site/og.html` |
+
+The `og.png` card is set in code, never in the image: the art fills the frame and `site/og.html`
+draws the type on top, in the same family and colours as the page. Regenerate it with
+`./site/og.sh` after replacing `og-source.png`, which keeps the lettering exact instead of asking a
+generator for text. The left scrim guarantees the headline reads wherever the art sits.
 
 The `demo-*.gif` files and `panel.png` are recordings of the real binary, not mockups. They were
 captured against a scratch data root (`GAMEHOST_HOME=/tmp/gamehost`) with one instance per game, so

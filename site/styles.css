@@ -166,7 +166,7 @@ code, pre, kbd { font-family: var(--mono); }
 
 /* ── hero ─────────────────────────────────────────────────── */
 
-.hero { padding: 88px 0 56px; }
+.hero { padding: 88px 0 0; }
 
 .hero-grid {
   display: grid;
@@ -653,7 +653,9 @@ kbd {
 /* ── responsive ───────────────────────────────────────────── */
 
 @media (max-width: 1000px) {
-  .hero { padding: 56px 0 48px; }
+  .hero { padding: 56px 0 0; }
+  .hero-grid { padding-bottom: 140px; }
+  .hero-bg { height: 172px; }
   .hero-grid { grid-template-columns: 1fr; gap: 40px; }
   h1 { font-size: 44px; }
   .lede { font-size: 17px; margin-top: 20px; }
@@ -706,4 +708,32 @@ kbd {
   .mini-phase.run { color: var(--ok); }
   .mini-meta { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
   .term-bar { flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; padding: 8px 16px; min-height: 0; }
+}
+
+/* ── the console behind the hero ──────────────────────────── */
+
+/* Real output drifting up behind the hero: the product's own material as
+   wallpaper, faded at both ends so it never fights the terminal card. */
+.hero { position: relative; overflow: hidden; }
+
+.hero-bg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 240px;
+  z-index: 0;
+  pointer-events: none;
+  opacity: .6;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 42%, #000 74%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 42%, #000 74%, transparent);
+}
+
+.hero-grid { padding-bottom: 248px; }
+
+.hero-grid { position: relative; z-index: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-bg { opacity: .4; }
 }

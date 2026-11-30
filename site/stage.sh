@@ -10,7 +10,11 @@ rm -rf "$out"
 mkdir -p "$out/assets"
 
 cp "$root/site/index.html" "$root/site/styles.css" "$root/site/main.js" "$out/"
-cp "$root"/docs/assets/*.png "$out/assets/"
-cp "$root"/docs/assets/*.gif "$out/assets/"
+
+# Only the files the page references. The og source art stays out of the
+# deployed directory; it is a source, not an asset the site serves.
+for asset in panel.png og.png demo-lobby.gif demo-install.gif demo-control.gif; do
+  cp "$root/docs/assets/$asset" "$out/assets/"
+done
 
 echo "staged $out"
