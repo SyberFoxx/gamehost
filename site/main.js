@@ -76,8 +76,8 @@ if (canvas) {
   // Two columns, right-aligned so nothing ever clips at the edge, drifting at
   // different speeds so the wall reads with some depth.
   const layers = [
-    { speed: 11, alpha: 0.28, size: 13, x: 24, offset: 0 },
-    { speed: 18, alpha: 0.16, size: 13, x: 0.46, offset: -190 },
+    { speed: 11, alpha: 0.36, size: 13, x: 24, offset: 0 },
+    { speed: 18, alpha: 0.22, size: 13, x: 0.46, offset: -190 },
   ];
 
   const ctx = canvas.getContext("2d");
