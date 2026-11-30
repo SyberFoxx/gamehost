@@ -78,8 +78,13 @@ if (canvas) {
 
   // Two columns, right-aligned so nothing ever clips at the edge, drifting at
   // different speeds so the wall reads with some depth.
+  // Three columns make the whole first screen read as one terminal session.
+  // Different speeds, alphas and starting points in the pool keep them from
+  // echoing the same line at the same time.
   const layers = [
-    { speed: 12, alpha: 0.30, size: 13, x: 24, offset: 0 },
+    { speed: 10, alpha: 0.17, size: 13, x: 24, offset: 0, rotate: 0 },
+    { speed: 17, alpha: 0.12, size: 13, x: 0.33, offset: -210, rotate: 7 },
+    { speed: 13, alpha: 0.09, size: 13, x: 0.66, offset: -430, rotate: 13 },
   ];
 
   const ctx = canvas.getContext("2d");
@@ -132,7 +137,8 @@ if (canvas) {
         const y = index * step + shift;
         if (y < -step || y > span) continue;
 
-        const line = pool[((index % pool.length) + pool.length) % pool.length];
+        const key = index + layer.rotate;
+        const line = pool[((key % pool.length) + pool.length) % pool.length];
         const isPrompt = line.startsWith("$");
         ctx.fillStyle = isPrompt ? accent(layer.alpha) : colour(layer.alpha);
         const x = typeof layer.x === "number" && layer.x < 1

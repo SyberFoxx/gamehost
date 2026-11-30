@@ -670,12 +670,68 @@ kbd {
   .js .reveal { opacity: 1; transform: none; }
 }
 
+/* ── the console behind the hero ──────────────────────────── */
+
+/* Real output drifting up behind the hero: the product's own material as
+   wallpaper, faded at both ends so it never fights the terminal card. */
+.hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: calc(100vh - 64px);
+  padding: 56px 0 64px;
+  overflow: hidden;
+}
+
+.hero-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  opacity: .9;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 18%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 18%, #000 84%, transparent 100%);
+}
+
+/* A soft field of the page colour behind the headline: it clears the console
+   out of the text without touching the grid or leaving a visible patch. */
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 46% 56% at 27% 48%,
+    rgba(11, 16, 22, .94) 0%,
+    rgba(11, 16, 22, .88) 42%,
+    rgba(11, 16, 22, .55) 72%,
+    rgba(11, 16, 22, 0) 100%);
+}
+
+.hero-grid { position: relative; z-index: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-bg { opacity: .4; }
+}
+
 /* ── responsive ───────────────────────────────────────────── */
 
 @media (max-width: 1000px) {
-  .hero { padding: 56px 0 0; }
-  .hero-grid { padding-bottom: 140px; }
-  .hero-bg { height: 172px; }
+  .hero { min-height: 0; padding: 56px 0 64px; }
+  .hero-grid { padding-bottom: 120px; }
+
+  /* The text runs the full width here, so the field has to as well. */
+  .hero::after {
+    background: radial-gradient(
+      ellipse 92% 54% at 50% 40%,
+      rgba(11, 16, 22, .95) 0%,
+      rgba(11, 16, 22, .9) 46%,
+      rgba(11, 16, 22, .55) 76%,
+      rgba(11, 16, 22, 0) 100%);
+  }
   .hero-grid { grid-template-columns: 1fr; gap: 40px; }
   h1 { font-size: 44px; }
   .lede { font-size: 17px; margin-top: 20px; }
@@ -728,32 +784,4 @@ kbd {
   .mini-phase.run { color: var(--ok); }
   .mini-meta { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
   .term-bar { flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; padding: 8px 16px; min-height: 0; }
-}
-
-/* ── the console behind the hero ──────────────────────────── */
-
-/* Real output drifting up behind the hero: the product's own material as
-   wallpaper, faded at both ends so it never fights the terminal card. */
-.hero { position: relative; overflow: hidden; }
-
-.hero-bg {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  width: 100%;
-  height: 216px;
-  z-index: 0;
-  pointer-events: none;
-  opacity: .88;
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 80%, transparent);
-  mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 80%, transparent);
-}
-
-.hero-grid { padding-bottom: 240px; }
-
-.hero-grid { position: relative; z-index: 1; }
-
-@media (prefers-reduced-motion: reduce) {
-  .hero-bg { opacity: .4; }
 }
