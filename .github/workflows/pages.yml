@@ -14,12 +14,13 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+# Two jobs, not one. deploy-pages lists the artifact through the API, and in a
+# single job that call can run before the upload is visible, which fails with
+# "Found 0 artifact(s)". The separate job gives the upload a whole job's worth
+# of time to land, which is the layout GitHub's own starter workflow uses.
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -30,6 +31,13 @@ jobs:
         with:
           path: .site-build
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - name: Deploy
         id: deploy
         uses: actions/deploy-pages@v4
