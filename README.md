@@ -26,11 +26,11 @@ The project is also a structured Go learning path. Every milestone adds one real
 language features it requires: `os/exec`, process groups, signals, atomic writes, `net/http`,
 concurrency and tests with `-race`.
 
-<!-- TODO(screenshots): add docs/assets/screenshot-status.png and a short caption
 <p align="center">
-  <img src="docs/assets/screenshot-status.png" alt="gamehost status" width="720">
+  <img src="docs/assets/panel.png" alt="The gamehost web panel: three instances, one running with a live log" width="100%">
 </p>
--->
+
+<p align="center"><sub>The web panel <code>gamehost serve</code> serves: every instance, its phase, join id and a live log.</sub></p>
 
 ## Status
 
@@ -143,6 +143,13 @@ root: /home/ramses/.local/share/gamehost
 environment ready
 ```
 
+Installing a game is one command. `install` runs SteamCMD, streams its progress and reports the
+server binary it found:
+
+<p align="center">
+  <img src="docs/assets/demo-install.gif" alt="gamehost install downloading a dedicated server through SteamCMD" width="820">
+</p>
+
 ## Release binaries
 
 Pushing a tag such as `v0.1.0` runs the release workflow: it tests, builds a static binary for
@@ -165,6 +172,12 @@ musl distribution of that architecture.
 ## Lobby
 
 Run `gamehost` with no arguments on a terminal and the lobby opens:
+
+<p align="center">
+  <img src="docs/assets/demo-lobby.gif" alt="The gamehost lobby: switch instances and pick actions with the arrow keys" width="820">
+</p>
+
+The same screen, as text (this is what a terminal shows with a second instance selected):
 
 ```text
  ██████╗   █████╗  ███╗   ███╗ ███████╗ ██╗  ██╗  ██████╗  ███████╗ ████████╗
@@ -298,6 +311,13 @@ game id   K85KQswu7GWLsQB
 join with it. `start` records it in `state.json` when the run ends. Don't Starve Together prints its
 session identifier in `<cluster>/Master/server_log.txt` instead; `status` shows it as `session id`,
 or the `cluster_name` before the first start.
+
+One binary manages every game, so `list`, `status` and `stop` are the same commands whatever the
+driver behind them:
+
+<p align="center">
+  <img src="docs/assets/demo-control.gif" alt="gamehost list, status and stop on Core Keeper, Project Zomboid and Don't Starve Together instances" width="820">
+</p>
 
 `config` prints the settings with no flags and changes them with flags:
 

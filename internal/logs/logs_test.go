@@ -119,6 +119,8 @@ func TestTail(t *testing.T) {
 		{3, "three\nfour\nfive\n"},
 		{99, "one\ntwo\nthree\nfour\nfive\n"},
 		{0, "one\ntwo\nthree\nfour\nfive\n"},
+		// A count far larger than the file must not reserve a slot per line.
+		{1_000_000, "one\ntwo\nthree\nfour\nfive\n"},
 	}
 
 	for _, tt := range tests {

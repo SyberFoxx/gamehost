@@ -280,6 +280,14 @@ func TestLogs(t *testing.T) {
 	if out != "world ready\n" {
 		t.Errorf("logs output = %q, want only the last line", out)
 	}
+
+	// An explicit count that cannot mean "the last N lines" is refused instead
+	// of being silently replaced by the default.
+	for _, n := range []string{"0", "-1"} {
+		if _, err := runArgs(t, "logs", "corekeeper", "-n", n); !errors.Is(err, ErrUsage) {
+			t.Errorf("logs -n %s error = %v, want ErrUsage", n, err)
+		}
+	}
 }
 
 // fieldValue returns the second column of the line whose first column is key.
