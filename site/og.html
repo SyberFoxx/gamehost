@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gamehost og</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* One social card, 1200x630. The art fills the frame and a scrim on the
+     left guarantees the type reads whatever the generator returned. */
+  :root {
+    --page: #0b1016;
+    --text: #eef0f5;
+    --text-2: #a3a9b8;
+    --muted: #7a8296;
+    --ok: #4cc38a;
+    --mono: "IBM Plex Mono", monospace;
+    --sans: "IBM Plex Sans", sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; }
+
+  html, body { width: 1200px; height: 630px; overflow: hidden; }
+
+  body {
+    background: var(--page);
+    font-family: var(--sans);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .card { position: relative; width: 1200px; height: 630px; overflow: hidden; }
+
+  .art {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 68% 40%;
+  }
+
+  .scrim {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(90deg, #0b1016 0%, #0b1016 34%, rgba(11, 16, 22, .94) 50%,
+                      rgba(11, 16, 22, .45) 72%, rgba(11, 16, 22, 0) 100%),
+      linear-gradient(0deg, rgba(11, 16, 22, .85) 0%, rgba(11, 16, 22, 0) 38%);
+  }
+
+  .content {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: 100%;
+    padding: 64px;
+  }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 14px;
+    color: var(--muted);
+  }
+
+  h1 {
+    margin-top: 20px;
+    max-width: 560px;
+    font-size: 52px;
+    line-height: 1.12;
+    font-weight: 500;
+    letter-spacing: -.025em;
+    text-wrap: balance;
+  }
+
+  .lede {
+    margin-top: 16px;
+    max-width: 470px;
+    font-size: 17px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+
+  .foot {
+    display: flex;
+    align-items: baseline;
+    gap: 24px;
+    justify-content: flex-start;
+    font-family: var(--mono);
+    font-size: 14px;
+    color: var(--muted);
+  }
+
+  .status { display: inline-flex; align-items: center; gap: 8px; }
+
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+
+  .mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 22px;
+    font-weight: 500;
+    letter-spacing: -.01em;
+    color: var(--text);
+    font-family: var(--sans);
+  }
+
+  .mark-ring {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid #38bdf8;
+    background: rgba(56, 189, 248, .2);
+  }
+</style>
+</head>
+<body>
+  <div class="card">
+    <!-- Dropped when there is no art yet: the card still reads as a typographic
+         one on the page background. -->
+    <img class="art" src="assets/og-source.png" alt="" onerror="this.remove()">
+    <div class="scrim"></div>
+    <div class="content">
+      <div>
+        <p class="eyebrow">v0.1.0 · Linux · one static binary</p>
+        <h1>Install, run and back up game servers from one binary</h1>
+      </div>
+      <div class="foot">
+        <span class="mark"><span class="mark-ring"></span>gamehost</span>
+        <span>github.com/SyberFoxx/gamehost</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
