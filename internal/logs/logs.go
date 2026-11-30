@@ -93,14 +93,20 @@ func Tail(w io.Writer, path string, lines int) error {
 	}
 	defer func() { _ = file.Close() }()
 
-	ring := make([][]byte, lines)
+	ring := make([][]byte, 0, min(lines, 1024))
 	total := 0
 	scanner := bufio.NewScanner(file)
 	// Unity writes very long lines; the default 64 KiB token limit is too small.
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
-		slot := total % lines
-		ring[slot] = append(ring[slot][:0], scanner.Bytes()...)
+		line := append([]byte(nil), scanner.Bytes()...)
+		if len(ring) < lines {
+			// Grow with the file instead of reserving one slot per requested
+			// line: "logs -n 100000000" must not allocate 2.4 GB up front.
+			ring = append(ring, line)
+		} else {
+			ring[total%lines] = line
+		}
 		total++
 	}
 	if err := scanner.Err(); err != nil {

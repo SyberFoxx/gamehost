@@ -20,6 +20,9 @@ func runLogs(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if fs.NArg() != 1 {
 		return fmt.Errorf("logs needs exactly one instance name: %w", ErrUsage)
 	}
+	if *lines < 1 {
+		return fmt.Errorf("logs: -n must be at least 1: %w", ErrUsage)
+	}
 
 	s, err := openStore()
 	if err != nil {
