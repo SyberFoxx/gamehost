@@ -48,11 +48,13 @@ const canvas = document.getElementById("hero-bg");
 
 if (canvas) {
   // Lines the tool really prints, short enough to read as texture.
+  // Lines the tool really prints, short and long, so one column reads like a
+  // transcript instead of two ghost copies of the same text.
   const output = [
     "$ gamehost list",
-    "keepers   corekeeper         6 players",
-    "knox      projectzomboid    12 players",
-    "dst       dontstarvetogether   8 players",
+    "keepers   corekeeper         6 players   sdr",
+    "knox      projectzomboid    12 players   direct:16261",
+    "dst       dontstarvetogether  8 players  offline:10999",
     "phase running   pid 194820   up 2m30s",
     "game id RaP4jnHQWJbAbrm",
     "ECSManager: found 387 converter type(s)",
@@ -63,24 +65,25 @@ if (canvas) {
     "pruning archives older than the newest 5",
     "stop keepers: SIGTERM, grace 90s",
     "keepers stopped after 2m30s (exit 0)",
-    "steamcmd: update state 0x61 downloading",
+    "steamcmd: update state 0x61 downloading, progress 62.27",
     "install: CoreKeeperServer is ready",
-    "doctor: ok steamcmd ok display :0",
-    "lock held by keepers, refusing a second server",
-    "log retention: keeping the newest 10 runs",
+    "doctor: ok platform linux/amd64   ok steamcmd   ok display :0",
+    "lock held by keepers, refusing a second server on the same world",
+    "log retention: keeping the newest 10 runs and pruning the rest",
     "service install: gamehost-knox.service",
     "$ gamehost status dst",
     "cluster   Don't Starve Together",
+    "schedule: stopping keepers, archiving the world, starting again",
   ];
 
   // Two columns, right-aligned so nothing ever clips at the edge, drifting at
   // different speeds so the wall reads with some depth.
   const layers = [
-    { speed: 11, alpha: 0.36, size: 13, x: 24, offset: 0 },
-    { speed: 18, alpha: 0.22, size: 13, x: 0.46, offset: -190 },
+    { speed: 12, alpha: 0.30, size: 13, x: 24, offset: 0 },
   ];
 
   const ctx = canvas.getContext("2d");
+  let pool = output;
   let width = 0;
   let height = 0;
   let lineHeight = 24;
@@ -100,6 +103,12 @@ if (canvas) {
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     lineHeight = 24;
+
+    // A narrow screen cannot hold the long lines, so drop them instead of
+    // letting the stream run off the right edge.
+    const fit = Math.floor((width - 40) / 8);
+    pool = width < 700 ? output.filter((line) => line.length <= fit) : output;
+    if (!pool.length) pool = output.slice(0, 1);
   }
 
   function draw() {
@@ -107,10 +116,7 @@ if (canvas) {
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
 
-    // One column only on a narrow screen: two would overlap and read as noise.
-    const active = width < 700 ? [layers[0]] : layers;
-
-    for (const layer of active) {
+    for (const layer of layers) {
       ctx.font = `${layer.size}px "IBM Plex Mono", ui-monospace, monospace`;
 
       const step = lineHeight;
@@ -126,7 +132,7 @@ if (canvas) {
         const y = index * step + shift;
         if (y < -step || y > span) continue;
 
-        const line = output[((index % output.length) + output.length) % output.length];
+        const line = pool[((index % pool.length) + pool.length) % pool.length];
         const isPrompt = line.startsWith("$");
         ctx.fillStyle = isPrompt ? accent(layer.alpha) : colour(layer.alpha);
         const x = typeof layer.x === "number" && layer.x < 1
@@ -144,8 +150,7 @@ if (canvas) {
 
     if (!visible || reduced) return;
 
-    layers[0].offset -= layers[0].speed * dt;
-    layers[1].offset -= layers[1].speed * dt;
+    for (const layer of layers) layer.offset -= layer.speed * dt;
     draw();
     frame = requestAnimationFrame(tick);
   }
