@@ -208,3 +208,79 @@ func TestBuildPackCarriesConfig(t *testing.T) {
 		t.Errorf("config was not copied: %v", names)
 	}
 }
+
+// covers the dependency key each loader uses in a Modrinth pack
+func TestBuildPackLoaderDependency(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]string{
+		LoaderFabric:   "fabric-loader",
+		LoaderNeoForge: "neoforge",
+		LoaderForge:    "forge",
+	}
+	for loader, key := range cases {
+		dir := t.TempDir()
+		writeJar(t, dir, "mod.jar", clientManifest)
+		mods, err := ScanDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mods[0].Loader = loader
+
+		result, err := BuildPack(PackRequest{
+			Name: "pack", Game: "26.3", Loader: "1.2.3", LoaderKind: loader,
+			Format: PackMrpack, Include: IncludeAll, Folder: dir, OutDir: t.TempDir(), Mods: mods,
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", loader, err)
+		}
+		if deps := mrpackDependencies(t, result.Path); deps[key] != "1.2.3" {
+			t.Errorf("%s dependencies = %v, want %s", loader, deps, key)
+		}
+	}
+}
+
+// mrpackDependencies reads the dependencies of a written pack.
+func mrpackDependencies(t *testing.T, path string) map[string]string {
+	t.Helper()
+
+	reader, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
+
+	for _, file := range reader.File {
+		if file.Name != "modrinth.index.json" {
+			continue
+		}
+		rc, err := file.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Dependencies map[string]string `json:"dependencies"`
+		}
+		if err := json.Unmarshal(body, &doc); err != nil {
+			t.Fatal(err)
+		}
+		return doc.Dependencies
+	}
+	t.Fatal("no modrinth.index.json")
+	return nil
+}
+
+// covers a folder mixing loaders being refused
+func TestDetectLoaderMixed(t *testing.T) {
+	t.Parallel()
+
+	_, err := DetectLoader([]Mod{{Loader: LoaderForge}, {Loader: LoaderNeoForge}})
+	if err == nil || !strings.Contains(err.Error(), "mixes") {
+		t.Fatalf("error = %v, want a mixed-loader refusal", err)
+	}
+}

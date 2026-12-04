@@ -86,8 +86,8 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 | T6d | Client pack: `.zip` with `mods/` and `config/`, plus `.mrpack` | S12 | inline | done |
 | T7a | NeoForge: metadata, install, launch | S13 | inline | done |
 | T7b | Forge: metadata, install, launch | S13 | inline | done |
-| T7c | TOML mod metadata for both loaders | S14 | pending | pending |
-| T7d | Packs per loader: `neoforge` and `forge` dependency nodes | S12, S13 | pending | pending |
+| T7c | TOML mod metadata for both loaders | S14 | inline | done |
+| T7d | Packs per loader: `neoforge` and `forge` dependency nodes | S12, S13 | inline | done |
 | T7e | Lobby parity: create, scan and pack in the TUI | S15 | inline | done |
 | T8 | Doctor: Java presence and the installed majors | S1 | inline | done |
 
@@ -128,6 +128,12 @@ Endpoints checked before coding:
   modern TUI.
 - L2. Verified the catalogs before writing anything; found the Paper v2 sunset and the new year-based
   Mojang versions. Recorded in `docs/design.md`.
+- L15. T7c and T7d landed. A jar is now recognised by the manifest its loader reads (`fabric.mod.json`,
+  `META-INF/mods.toml`, `META-INF/neoforge.mods.toml`), required dependencies are read with either
+  marker (Forge `mandatory`, NeoForge `type`), and Maven ranges like `[1.21, 1.21.1)` are evaluated.
+  Verified with the real JEI jars: the NeoForge build fits `26.3`, the Forge build for 1.21.1 is a
+  blocker on 26.3, and Modrinth supplies the side. Packs now write `neoforge` or `forge` in the
+  Modrinth index and refuse a folder that mixes loaders.
 - L14. T7a and T7b landed and were run for real (see the section above). Both loaders are selectable
   from the CLI and the lobby, install through their own installer in the data directory, and launch
   through the argument file they write.

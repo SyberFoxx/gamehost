@@ -274,6 +274,14 @@ version scheme changed since the driver was first planned:
 - NeoForge builds come from `maven-metadata.xml` and encode the game (`26.3.0.119`, `21.1.268`), so
   the newest build of a game is the last matching id, not the newest id. Forge builds come from
   `promotions_slim.json`, where the recommended build wins over the latest.
+- A jar is identified by the manifest its loader reads: `fabric.mod.json`, `META-INF/mods.toml` or
+  `META-INF/neoforge.mods.toml`. The two TOML shapes differ in how they mark a required dependency
+  (`mandatory` versus `type`) and use Maven ranges (`[1.21, 1.21.1)`, `[26.3]`), so `satisfiesRange`
+  handles both dialects. A Forge range often ends just under the version it targets, so a mismatch
+  inside the same major.minor is a warning; another family is a blocker. Neither TOML declares a
+  side, so the side stays unknown until Modrinth answers.
+- A pack names the loader in `dependencies` (`fabric-loader`, `neoforge`, `forge`), detected from the
+  jars, and refuses a folder that mixes two loaders, because a pack installs exactly one.
 - `online-mode` is a managed property, written `true` unless the player chose to let cracked clients
   in. The EULA is a separate thing: it is always shown, its default answer is yes because a server
   cannot start without it, and it is never accepted without the player seeing it.

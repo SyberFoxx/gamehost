@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -40,6 +41,9 @@ type PackRequest struct {
 	Folder string
 	// OutDir is where the pack is written.
 	OutDir string
+	// LoaderKind pins the loader the pack installs; empty detects it from the
+	// jars, which is right whenever the folder holds a single loader.
+	LoaderKind string
 	// Mods are the scanned jars, already identified against Modrinth.
 	Mods []Mod
 }
@@ -71,6 +75,17 @@ func BuildPack(req PackRequest) (PackResult, error) {
 	}
 
 	selected := SelectMods(req.Mods, req.Include, req.KeepUnknown)
+
+	kind := req.LoaderKind
+	if kind == "" {
+		detected, err := DetectLoader(selected)
+		if err != nil {
+			return PackResult{}, err
+		}
+		kind = detected
+	}
+	req.LoaderKind = kind
+
 	result := PackResult{Mods: len(selected)}
 	for _, mod := range selected {
 		if mod.Remote == nil || mod.Remote.URL == "" {
@@ -180,7 +195,9 @@ func writeMrpack(writer *zip.Writer, req PackRequest, mods []Mod) error {
 		Dependencies:  map[string]string{"minecraft": req.Game},
 	}
 	if req.Loader != "" {
-		index.Dependencies["fabric-loader"] = req.Loader
+		if key := dependencyKey(req.LoaderKind); key != "" {
+			index.Dependencies[key] = req.Loader
+		}
 	}
 
 	for _, mod := range mods {
@@ -289,16 +306,55 @@ func readme(req PackRequest, mods []Mod, format string) string {
 	}
 
 	out.WriteString("Como instalarlo:\n")
-	out.WriteString("  1. Instala Fabric Loader")
+	fmt.Fprintf(&out, "  1. Instala %s", loaderName(req.LoaderKind))
 	if req.Loader != "" {
 		fmt.Fprintf(&out, " %s", req.Loader)
 	}
-	fmt.Fprintf(&out, " para Minecraft %s (https://fabricmc.net/use/installer/).\n", req.Game)
+	fmt.Fprintf(&out, " para Minecraft %s.\n", req.Game)
 	out.WriteString("  2. Copia la carpeta mods/ dentro de tu carpeta .minecraft.\n")
 	out.WriteString("  3. Si el pack trae config/, copiala tambien.\n")
 	out.WriteString("  4. Abre el launcher de Fabric y entra al servidor.\n\n")
 	out.WriteString("Los mods que son solo del servidor no estan incluidos.\n")
 	return out.String()
+}
+
+// DetectLoader reports the loader the jars belong to. A folder holding more
+// than one is refused, because a pack installs exactly one.
+func DetectLoader(mods []Mod) (string, error) {
+	seen := make(map[string]bool, 3)
+	for _, mod := range mods {
+		if mod.Loader != "" {
+			seen[mod.Loader] = true
+		}
+	}
+	switch len(seen) {
+	case 0:
+		return LoaderFabric, nil
+	case 1:
+		for loader := range seen {
+			return loader, nil
+		}
+	}
+	loaders := make([]string, 0, len(seen))
+	for loader := range seen {
+		loaders = append(loaders, loader)
+	}
+	sort.Strings(loaders)
+	return "", fmt.Errorf("the folder mixes %s; a pack installs one loader", strings.Join(loaders, " and "))
+}
+
+// dependencyKey is the name a launcher expects in the pack dependencies.
+func dependencyKey(kind string) string {
+	switch kind {
+	case LoaderFabric:
+		return "fabric-loader"
+	case LoaderNeoForge:
+		return "neoforge"
+	case LoaderForge:
+		return "forge"
+	default:
+		return ""
+	}
 }
 
 // safeName turns a pack name into a file name.

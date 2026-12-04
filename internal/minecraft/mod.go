@@ -45,6 +45,9 @@ var builtinDependencies = map[string]bool{
 	"java":          true,
 	// The loader bundles MixinExtras and exposes it as a mod of its own.
 	"mixinextras": true,
+	// A Forge or NeoForge mod depends on the loader that way.
+	"forge":    true,
+	"neoforge": true,
 }
 
 // maxManifest caps the metadata read from one jar.
@@ -79,6 +82,9 @@ type Mod struct {
 	SHA512 string
 	// Remote is what Modrinth says about this jar, nil when it did not answer.
 	Remote *Remote
+
+	// Loader is fabric, forge or neoforge, taken from the manifest found.
+	Loader string
 
 	// Problem is why the jar could not be read; empty for a readable mod.
 	Problem string
@@ -125,20 +131,34 @@ func ReadMod(path string) (Mod, error) {
 	}
 	defer func() { _ = reader.Close() }()
 
+	entries := make(map[string]*zip.File, len(reader.File))
 	for _, file := range reader.File {
-		if file.Name != "fabric.mod.json" {
+		entries[file.Name] = file
+	}
+
+	for _, manifest := range modManifests {
+		file, ok := entries[manifest.path]
+		if !ok {
 			continue
 		}
 		body, err := readEntry(file)
 		if err != nil {
 			return Mod{}, err
 		}
-		mod, err := DecodeMod(body)
+
+		var mod Mod
+		if manifest.loader == LoaderFabric {
+			mod, err = DecodeMod(body)
+		} else {
+			mod, err = decodeModsToml(body, manifest.loader)
+		}
 		if err != nil {
 			return Mod{}, err
 		}
 		mod.File = filepath.Base(path)
-		readNested(reader, &mod)
+		if manifest.loader == LoaderFabric {
+			readNested(reader, &mod)
+		}
 		return mod, nil
 	}
 	return Mod{}, ErrNotAMod
@@ -186,6 +206,7 @@ func DecodeMod(body []byte) (Mod, error) {
 		ID:          doc.ID,
 		Name:        doc.Name,
 		Version:     doc.Version,
+		Loader:      LoaderFabric,
 		Environment: doc.Environment,
 		Depends:     doc.Depends,
 		Breaks:      doc.Breaks,
@@ -384,6 +405,10 @@ type Issue struct {
 func (m Mod) Check(target Target) []Issue {
 	if m.Problem != "" {
 		return []Issue{{Field: "jar", Text: m.Problem, Fatal: true}}
+	}
+
+	if m.Loader == LoaderForge || m.Loader == LoaderNeoForge {
+		return m.checkModsToml(target)
 	}
 
 	var issues []Issue

@@ -267,7 +267,7 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 	if target.Game != "" {
 		fmt.Fprintf(stdout, "target  minecraft %s", target.Game)
 		if target.Loader != "" {
-			fmt.Fprintf(stdout, " · fabric %s", target.Loader)
+			fmt.Fprintf(stdout, " · loader %s", target.Loader)
 		}
 		if target.Java > 0 {
 			fmt.Fprintf(stdout, " · java %d", target.Java)
@@ -297,7 +297,11 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 			}
 		}
 		if !verified && status == "ok" {
-			status = "side inferred"
+			if modSide == minecraft.SideUnknown {
+				status = "side unknown"
+			} else {
+				status = "side inferred"
+			}
 		}
 		if skipForSide(wanted, modSide) {
 			continue
