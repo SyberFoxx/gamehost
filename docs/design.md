@@ -253,6 +253,12 @@ version scheme changed since the driver was first planned:
   bare short version is a prefix range). A mod that states no Minecraft version is reported as
   unverified, not as compatible. Fabric API's dozens of module ids collapse into one requirement, and
   MixinExtras counts as provided by the loader, which is what the real Sodium and Lithium jars needed.
+- A pack is written from the same scan. The command asks whether it carries all mods, only the
+  server side or only the client side; a mod nobody could classify stays out of a one-sided pack
+  instead of being guessed. The `.zip` holds `mods/`, a `config/` folder when one sits next to the
+  jars, and a readme in Spanish, because the reader is a friend and not a developer. The `.mrpack`
+  holds `modrinth.index.json` with each Modrinth download, hash and side, plus `overrides/mods/` for
+  a jar no index knows, so a friend's launcher installs Minecraft and Fabric itself.
 - `online-mode` is a managed property, written `true` unless the player chose to let cracked clients
   in. The EULA is a separate thing: it is always shown, its default answer is yes because a server
   cannot start without it, and it is never accepted without the player seeing it.

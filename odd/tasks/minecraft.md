@@ -72,8 +72,8 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 | T5 | TUI wizard with the catalog spinner and transitions | S4, S5 | inline | done |
 | T6a | Fabric install and launch, loader resolved from meta | S1 | inline | done |
 | T6b | Scan a folder of jars, read `fabric.mod.json`, report compatibility | S11 | inline | done |
-| T6c | Client/server split: jar `environment` plus Modrinth by hash | S11 | pending | pending |
-| T6d | Client pack: `.zip` with `mods/` and `config/`, plus `.mrpack` | S12 | pending | pending |
+| T6c | Client/server split: jar `environment` plus Modrinth by hash | S11 | inline | done |
+| T6d | Client pack: `.zip` with `mods/` and `config/`, plus `.mrpack` | S12 | inline | done |
 | T7 | Forge / NeoForge loaders | S1 | pending | pending |
 | T8 | Doctor: Java presence and the version each server needs | S1 | pending | pending |
 
@@ -83,6 +83,10 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
   modern TUI.
 - L2. Verified the catalogs before writing anything; found the Paper v2 sunset and the new year-based
   Mojang versions. Recorded in `docs/design.md`.
+- L10. T6c and T6d landed: the scan hashes each jar with sha512, Modrinth names the project and its
+  curated sides, and the pack command asks all/server/client before writing. Real run with Sodium,
+  Lithium and Fabric API for 26.3: the server zip carried two jars and left Sodium out, the client
+  `.mrpack` carried the three with their download URLs, `fabric-loader` and `minecraft` pinned.
 - L9. T6b landed: `gamehost mods scan <folder>` reads every jar, checks the game, the loader and
   the Java, reports the missing dependencies and the ones installed twice, and filters by side.
   Verified with real jars from Modrinth for 26.3: Sodium 0.9.4 (client) and Lithium 0.26.4 (both),

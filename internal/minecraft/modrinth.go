@@ -21,6 +21,11 @@ type Remote struct {
 	Title      string
 	ClientSide string
 	ServerSide string
+	// URL and hashes describe the exact file the pack index points at.
+	URL    string
+	SHA1   string
+	SHA512 string
+	Size   int64
 }
 
 // Modrinth looks jars up by hash, which is the only reliable way to learn the
@@ -58,6 +63,7 @@ func (m Modrinth) Lookup(ctx context.Context, hashes []string) (map[string]Remot
 	sort.Strings(unique)
 
 	projects := make(map[string]string) // hash -> project id
+	files := make(map[string]Remote)    // hash -> download
 	for start := 0; start < len(unique); start += lookupBatch {
 		end := min(start+lookupBatch, len(unique))
 		body, err := json.Marshal(map[string]any{
@@ -74,6 +80,11 @@ func (m Modrinth) Lookup(ctx context.Context, hashes []string) (map[string]Remot
 
 		var found map[string]struct {
 			ProjectID string `json:"project_id"`
+			Files     []struct {
+				URL    string            `json:"url"`
+				Size   int64             `json:"size"`
+				Hashes map[string]string `json:"hashes"`
+			} `json:"files"`
 		}
 		if err := json.Unmarshal(answer, &found); err != nil {
 			return nil, fmt.Errorf("decode the mod lookup: %w", err)
@@ -81,6 +92,15 @@ func (m Modrinth) Lookup(ctx context.Context, hashes []string) (map[string]Remot
 		for hash, version := range found {
 			if version.ProjectID != "" {
 				projects[hash] = version.ProjectID
+			}
+			file := pickFile(version.Files, hash)
+			if file.URL != "" {
+				files[hash] = Remote{
+					URL:    file.URL,
+					Size:   file.Size,
+					SHA1:   file.Hashes["sha1"],
+					SHA512: file.Hashes["sha512"],
+				}
 			}
 		}
 	}
@@ -127,15 +147,52 @@ func (m Modrinth) Lookup(ctx context.Context, hashes []string) (map[string]Remot
 
 	out := make(map[string]Remote, len(projects))
 	for hash, id := range projects {
-		if remote, ok := byID[id]; ok {
-			out[hash] = remote
+		remote, ok := byID[id]
+		if !ok {
+			continue
 		}
+		if file, ok := files[hash]; ok {
+			remote.URL = file.URL
+			remote.Size = file.Size
+			remote.SHA1 = file.SHA1
+			remote.SHA512 = file.SHA512
+		}
+		out[hash] = remote
 	}
 	return out, nil
 }
 
+// pickFile returns the file among a version's files that matches the hash the
+// lookup was keyed by.
+func pickFile(files []struct {
+	URL    string            `json:"url"`
+	Size   int64             `json:"size"`
+	Hashes map[string]string `json:"hashes"`
+}, hash string) struct {
+	URL    string            `json:"url"`
+	Size   int64             `json:"size"`
+	Hashes map[string]string `json:"hashes"`
+} {
+	for _, file := range files {
+		if file.Hashes["sha512"] == hash {
+			return file
+		}
+	}
+	if len(files) > 0 {
+		return files[0]
+	}
+	return struct {
+		URL    string            `json:"url"`
+		Size   int64             `json:"size"`
+		Hashes map[string]string `json:"hashes"`
+	}{}
+}
+
 // sideOfRemote turns the two API fields into one side.
 func sideOfRemote(remote Remote) (string, bool) {
+	if remote.ClientSide == "" && remote.ServerSide == "" {
+		return "", false
+	}
 	client := remote.ClientSide != "unsupported"
 	server := remote.ServerSide != "unsupported"
 	switch {

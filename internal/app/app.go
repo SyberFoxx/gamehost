@@ -87,6 +87,7 @@ mods subcommands:
   mods add <name> <id> [--workshop]
   mods remove <name> <id> [--workshop]
   mods scan <folder> [--mc-version 26.3] [--loader 0.20.1] [--java 25]
+  mods pack <folder> --out <dir> [--format zip|mrpack] [--include all|server|client]
 
 world subcommands:
   world recreate <name> --yes   delete the generated world; next start makes a new one
@@ -136,7 +137,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	case "config":
 		return runConfig(args[1:], stdout, stderr)
 	case "mods":
-		return runMods(args[1:], stdout, stderr)
+		return runMods(ctx, args[1:], stdin, stdout, stderr)
 	case "world":
 		return runWorld(args[1:], stdout, stderr)
 	case "admin":

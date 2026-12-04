@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -16,7 +17,7 @@ import (
 )
 
 // runMods lists, adds or removes the mods of one instance.
-func runMods(args []string, stdout, stderr io.Writer) error {
+func runMods(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return fmt.Errorf("mods needs a subcommand: list, add or remove: %w", ErrUsage)
 	}
@@ -29,8 +30,10 @@ func runMods(args []string, stdout, stderr io.Writer) error {
 		return runModsRemove(args[1:], stdout, stderr)
 	case "scan":
 		return runModsScan(args[1:], stdout, stderr)
+	case "pack":
+		return runModsPack(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		return fmt.Errorf("unknown mods subcommand %q (want list, add, remove or scan): %w", args[0], ErrUsage)
+		return fmt.Errorf("unknown mods subcommand %q (want list, add, remove, scan or pack): %w", args[0], ErrUsage)
 	}
 }
 
@@ -368,4 +371,87 @@ func orDash(value string) string {
 		return "—"
 	}
 	return value
+}
+
+// runModsPack writes a pack a friend can install.
+func runModsPack(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	fs := newFlagSet("mods pack", stderr)
+	version := fs.String("mc-version", "", "Minecraft version the pack pins")
+	loader := fs.String("loader", "", "Fabric loader version the pack pins")
+	out := fs.String("out", ".", "folder to write the pack into")
+	format := fs.String("format", minecraft.PackZip, "pack format: zip or mrpack")
+	include := fs.String("include", "", "which mods to carry: all, server or client; asked when empty")
+	name := fs.String("name", "", "pack name, empty uses the folder name")
+	offline := fs.Bool("offline", false, "skip the Modrinth lookup, so every jar travels inside the pack")
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
+		return usageError(err)
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("mods pack needs exactly one folder: %w", ErrUsage)
+	}
+	if *version == "" {
+		return fmt.Errorf("mods pack needs --mc-version so the pack pins the game: %w", ErrUsage)
+	}
+
+	folder := fs.Arg(0)
+	mods, err := minecraft.ScanDir(folder)
+	if err != nil {
+		return err
+	}
+	if !*offline {
+		matched, err := minecraft.Identify(ctx, mods, minecraft.NewModrinth())
+		if err != nil {
+			fmt.Fprintf(stdout, "note    Modrinth could not be asked (%v); every jar travels inside the pack\n", err)
+		} else {
+			fmt.Fprintf(stdout, "checked %d of %d jars against Modrinth\n", matched, len(mods))
+		}
+	}
+
+	choice := *include
+	if choice == "" {
+		index, err := newWizard(stdin, stdout, nil).choose("which mods go in the pack", []string{
+			"all of them",
+			"only the server side",
+			"only the client side",
+		}, 0)
+		if err != nil {
+			return err
+		}
+		choice = []string{minecraft.IncludeAll, minecraft.IncludeServer, minecraft.IncludeClient}[index]
+	}
+	switch choice {
+	case minecraft.IncludeAll, minecraft.IncludeServer, minecraft.IncludeClient:
+	default:
+		return fmt.Errorf("include %q must be all, server or client: %w", choice, ErrUsage)
+	}
+
+	packName := *name
+	if packName == "" {
+		packName = filepath.Base(filepath.Clean(folder))
+	}
+
+	selected := minecraft.SelectMods(mods, choice)
+	result, err := minecraft.BuildPack(minecraft.PackRequest{
+		Name:    packName,
+		Game:    *version,
+		Loader:  *loader,
+		Format:  *format,
+		Include: choice,
+		Folder:  folder,
+		OutDir:  *out,
+		Mods:    mods,
+	})
+	if err != nil {
+		return err
+	}
+
+	fmt.Fprintf(stdout, "\npack    %s\n", result.Path)
+	fmt.Fprintf(stdout, "mods    %d\n", result.Mods)
+	if result.Embedded > 0 {
+		fmt.Fprintf(stdout, "inside  %d without a download link\n", result.Embedded)
+	}
+	if skipped := len(mods) - len(selected); skipped > 0 {
+		fmt.Fprintf(stdout, "left out %d mods that do not belong to this side\n", skipped)
+	}
+	return nil
 }
