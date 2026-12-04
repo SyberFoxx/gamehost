@@ -52,6 +52,14 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 - **S8.** The three existing drivers keep byte-identical launch arguments and install behaviour.
 - **S9.** Tests never touch the network. Catalogs are read through an injectable fetcher with
   recorded fixtures.
+- **S13.** NeoForge and Forge are selectable publishers, resolved from their own metadata, never
+  from a hardcoded list. A Forge install that needs a different step than Fabric is a driver
+  concern, not a branch in the CLI.
+- **S14.** A jar built for Forge or NeoForge is classified and checked like a Fabric one: the
+  metadata lives in `META-INF/mods.toml` and `META-INF/neoforge.mods.toml`, and a jar without the
+  manifest of the selected loader is reported as "wrong loader", not as unreadable.
+- **S15.** The lobby offers the same creation, scan and pack flows the CLI has. Nothing that can
+  create a server or build a pack may exist only in the command line.
 - **S11.** A folder of jars can be scanned: `fabric.mod.json` is read, the game version,
   the loader and the Java are checked, and each mod is classified as client, server or both.
   A mod whose metadata says nothing is reported as unverified, never as compatible.
@@ -76,8 +84,29 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 | T6b | Scan a folder of jars, read `fabric.mod.json`, report compatibility | S11 | inline | done |
 | T6c | Client/server split: jar `environment` plus Modrinth by hash | S11 | inline | done |
 | T6d | Client pack: `.zip` with `mods/` and `config/`, plus `.mrpack` | S12 | inline | done |
-| T7 | Forge / NeoForge loaders | S1 | pending | pending |
+| T7a | NeoForge: metadata, install, launch | S13 | pending | pending |
+| T7b | Forge: metadata, install, launch | S13 | pending | pending |
+| T7c | TOML mod metadata for both loaders | S14 | pending | pending |
+| T7d | Packs per loader: `neoforge` and `forge` dependency nodes | S12, S13 | pending | pending |
+| T7e | Lobby parity: create, scan and pack in the TUI | S15 | pending | pending |
 | T8 | Doctor: Java presence and the installed majors | S1 | inline | done |
+
+## Next implementation: Forge and NeoForge
+
+Endpoints checked on 2026-12-04, before any code:
+
+- NeoForge publishes its versions at
+  `https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml`. The ids encode the
+  game: `26.3.0.119` for Minecraft `26.3`, `21.1.268` for `1.21.1`. The newest release is not the
+  newest game version, so the driver must pick by game prefix and then the highest build.
+- Forge publishes the recommended and latest build per game at
+  `https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json` (`<game>-latest`,
+  `<game>-recommended`), and the installer at
+  `https://maven.minecraftforge.net/net/minecraftforge/forge/<game>-<build>/forge-<game>-<build>-installer.jar`
+  (checked `1.21.1-52.0.28`, HTTP 200).
+- Both installers run once with `--installServer`, which writes the libraries and the argument files
+  the server is launched with; the launch is not `-jar <installer>.jar`. That contract has to be
+  verified against a real install before the driver pins a command line.
 
 ## Log
 
