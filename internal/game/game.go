@@ -25,8 +25,10 @@ type Installer interface {
 	// Install downloads or updates the server files of one instance, streaming
 	// the progress a person would read to out.
 	Install(ctx context.Context, inst instance.Instance, out io.Writer) error
-	// ServerPath returns the server entry point inside an install directory.
-	ServerPath(installDir string) string
+	// ServerPath returns the server entry point of one instance. Most drivers
+	// keep it under the install directory; a launcher that needs its libraries
+	// next to the world keeps it under the data directory.
+	ServerPath(inst instance.Instance) string
 }
 
 // Preparer writes the configuration files a server reads at startup.

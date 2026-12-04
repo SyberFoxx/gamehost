@@ -265,6 +265,15 @@ version scheme changed since the driver was first planned:
   form submit may push a screen, so the scan report and the pack review open on top of the form the
   player used and esc returns to it. The review names how many mods have no side, `u` decides, and
   only `enter` writes; it then reports the mods carried, the jars embedded and the ones left out.
+- NeoForge and Forge install through their own installer, run once as
+  `java -jar <installer> --installServer .`: it writes `libraries/`, `run.sh`, `run.bat` and
+  `user_jvm_args.txt`, and the launch is `java <heap> @user_jvm_args.txt @<args file> nogui`. Those
+  paths are relative, so the working directory must be the directory holding `libraries/`; for these
+  two publishers that is the data directory, and `Installer.ServerPath` answers from there. The
+  install verifies the sha1 maven publishes next to the installer.
+- NeoForge builds come from `maven-metadata.xml` and encode the game (`26.3.0.119`, `21.1.268`), so
+  the newest build of a game is the last matching id, not the newest id. Forge builds come from
+  `promotions_slim.json`, where the recommended build wins over the latest.
 - `online-mode` is a managed property, written `true` unless the player chose to let cracked clients
   in. The EULA is a separate thing: it is always shown, its default answer is yes because a server
   cannot start without it, and it is never accepted without the player seeing it.

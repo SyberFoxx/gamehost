@@ -33,7 +33,7 @@ func runCreate(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	clusterToken := fs.String("cluster-token", "", "Klei cluster token (dontstarvetogether online only)")
 	offline := fs.Bool("offline", false, "LAN-only cluster without a Klei token (dontstarvetogether only)")
 	caves := fs.Bool("caves", false, "run the Caves shard next to the Master (dontstarvetogether only)")
-	mcPublisher := fs.String("mc-publisher", "", "minecraft server build: vanilla, paper or fabric, asked when empty")
+	mcPublisher := fs.String("mc-publisher", "", "minecraft server build: vanilla, paper, fabric, neoforge or forge, asked when empty")
 	mcVersion := fs.String("mc-version", "", "minecraft version id such as 26.3 (minecraft only, required)")
 	eula := fs.Bool("eula", false, "accept Mojang's EULA (minecraft only); the server will not start without it")
 	onlineMode := fs.Bool("online-mode", true, "require premium accounts (minecraft only); false lets cracked clients in")
@@ -561,8 +561,12 @@ func instanceRows(inst instance.Instance) [][2]string {
 		if build.Java > 0 {
 			java = fmt.Sprintf("%d", build.Java)
 		}
+		label := build.Publisher + " " + build.Version
+		if build.LoaderVersion != "" {
+			label += " (" + build.LoaderVersion + ")"
+		}
 		return append(rows,
-			[2]string{"build", build.Publisher + " " + build.Version},
+			[2]string{"build", label},
 			[2]string{"java", java},
 			[2]string{"eula", yesNo(build.EULA)},
 			[2]string{"premium", yesNo(build.OnlineMode)},

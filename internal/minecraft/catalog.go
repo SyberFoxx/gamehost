@@ -13,9 +13,11 @@ import (
 
 // Publishers that ship a server jar.
 const (
-	PublisherVanilla = "vanilla"
-	PublisherPaper   = "paper"
-	PublisherFabric  = "fabric"
+	PublisherVanilla  = "vanilla"
+	PublisherPaper    = "paper"
+	PublisherFabric   = "fabric"
+	PublisherNeoForge = "neoforge"
+	PublisherForge    = "forge"
 )
 
 // Channels a version can belong to.

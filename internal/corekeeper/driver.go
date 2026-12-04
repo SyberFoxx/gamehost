@@ -24,7 +24,7 @@ func (Installer) Install(ctx context.Context, inst instance.Instance, out io.Wri
 }
 
 // ServerPath returns the server executable inside an install directory.
-func (Installer) ServerPath(installDir string) string { return BinaryPath(installDir) }
+func (Installer) ServerPath(inst instance.Instance) string { return BinaryPath(inst.InstallDir) }
 
 // Runner exposes the launch contract as a game.Runner.
 type Runner struct{}

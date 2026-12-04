@@ -138,6 +138,8 @@ var minecraftBuildChoices = []choice{
 	{"paper", "Paper (plugins, better performance)"},
 	{"vanilla", "Vanilla (Mojang's own server)"},
 	{"fabric", "Fabric (mods)"},
+	{"neoforge", "NeoForge (mods)"},
+	{"forge", "Forge (mods)"},
 }
 
 // eulaChoices keep the licence a visible answer instead of a hidden default.

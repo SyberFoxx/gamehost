@@ -67,7 +67,7 @@ func installInstance(ctx context.Context, command string, s *store.Store, inst i
 	if err := driver.Installer.Install(ctx, inst, stdout); err != nil {
 		return fmt.Errorf("%s instance %q: %w", command, inst.Name, err)
 	}
-	serverPath := driver.Installer.ServerPath(inst.InstallDir)
+	serverPath := driver.Installer.ServerPath(inst)
 	if _, err := os.Stat(serverPath); err != nil {
 		return fmt.Errorf("%s instance %q: server binary missing after download: %w", command, inst.Name, err)
 	}

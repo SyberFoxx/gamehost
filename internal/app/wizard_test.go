@@ -37,7 +37,7 @@ func (f *fakeSource) Java(context.Context, string) (int, error) {
 	return f.java, f.err
 }
 
-func (f *fakeSource) Loader(context.Context, string) (string, error) {
+func (f *fakeSource) Loader(context.Context, string, string) (string, error) {
 	if f.loader == "" {
 		return "0.20.1", f.err
 	}
@@ -118,8 +118,8 @@ func TestWizardEULAStillAskable(t *testing.T) {
 func TestWizardModsChooseFabric(t *testing.T) {
 	t.Parallel()
 
-	// mods yes, version 1, EULA yes, premium yes
-	plan, _ := runWizard(t, &fakeSource{java: 21, loader: "0.20.1"}, minecraftPlan{}, "y\n1\ny\ny\n")
+	// mods yes, loader 1 (Fabric), version 1, EULA yes, premium yes
+	plan, _ := runWizard(t, &fakeSource{java: 21, loader: "0.20.1"}, minecraftPlan{}, "y\n1\n1\ny\ny\n")
 	if plan.Publisher != minecraft.PublisherFabric {
 		t.Fatalf("publisher = %q, want fabric", plan.Publisher)
 	}

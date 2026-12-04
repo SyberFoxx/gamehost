@@ -27,7 +27,7 @@ const maxVersionChoices = 15
 type versionSource interface {
 	List(ctx context.Context, publisher string) ([]minecraft.Version, error)
 	Java(ctx context.Context, version string) (int, error)
-	Loader(ctx context.Context, game string) (string, error)
+	Loader(ctx context.Context, publisher, game string) (string, error)
 }
 
 // wizard asks the questions a creation flow needs, one at a time.
@@ -58,7 +58,7 @@ type minecraftPlan struct {
 // A plan that is already complete asks nothing and touches no network.
 func (w *wizard) minecraft(ctx context.Context, plan minecraftPlan) (minecraftPlan, error) {
 	complete := plan.Publisher != "" && plan.Version != "" && plan.EULA && plan.OnlineModeSet &&
-		(plan.Publisher != minecraft.PublisherFabric || plan.Loader != "")
+		(!isModLoader(plan.Publisher) || plan.Loader != "")
 	if complete {
 		return plan, nil
 	}
@@ -66,12 +66,20 @@ func (w *wizard) minecraft(ctx context.Context, plan minecraftPlan) (minecraftPl
 	// Mods decide the loader before the build has a name: a modded server is
 	// Fabric, and asking twice would let the two answers disagree.
 	if plan.Publisher == "" {
-		mods, err := w.confirm("add mods? (Fabric)", false)
+		mods, err := w.confirm("add mods?", false)
 		if err != nil {
 			return plan, err
 		}
 		if mods {
-			plan.Publisher = minecraft.PublisherFabric
+			choice, err := w.choose("mod loader", []string{
+				"Fabric (the lightest)",
+				"NeoForge (the modern Forge)",
+				"Forge (the classic)",
+			}, 0)
+			if err != nil {
+				return plan, err
+			}
+			plan.Publisher = []string{minecraft.PublisherFabric, minecraft.PublisherNeoForge, minecraft.PublisherForge}[choice]
 		} else {
 			choice, err := w.choose("server build", []string{"Paper (recommended)", "Vanilla"}, 0)
 			if err != nil {
@@ -89,11 +97,11 @@ func (w *wizard) minecraft(ctx context.Context, plan minecraftPlan) (minecraftPl
 		plan.Version = version.ID
 	}
 
-	if plan.Publisher == minecraft.PublisherFabric && plan.Loader == "" {
-		fmt.Fprintf(w.out, "  reading the Fabric loader for %s\n", plan.Version)
-		loader, err := w.src.Loader(ctx, plan.Version)
+	if isModLoader(plan.Publisher) && plan.Loader == "" {
+		fmt.Fprintf(w.out, "  reading the %s loader for %s\n", plan.Publisher, plan.Version)
+		loader, err := w.src.Loader(ctx, plan.Publisher, plan.Version)
 		if err != nil {
-			return plan, fmt.Errorf("read the Fabric loader for %s: %w", plan.Version, err)
+			return plan, fmt.Errorf("read the %s loader for %s: %w", plan.Publisher, plan.Version, err)
 		}
 		plan.Loader = loader
 	}
@@ -125,6 +133,15 @@ func (w *wizard) minecraft(ctx context.Context, plan minecraftPlan) (minecraftPl
 		plan.OnlineMode = premium
 	}
 	return plan, nil
+}
+
+// isModLoader reports a publisher whose server comes from a loader installer.
+func isModLoader(publisher string) bool {
+	switch publisher {
+	case minecraft.PublisherFabric, minecraft.PublisherNeoForge, minecraft.PublisherForge:
+		return true
+	}
+	return false
 }
 
 // pickVersion lists the releases of one publisher and asks which one to run.
@@ -251,9 +268,17 @@ func (catalogSource) Java(ctx context.Context, version string) (int, error) {
 	return cachedCatalog().Java(ctx, version)
 }
 
-// Loader returns the newest stable Fabric loader of one game release.
-func (catalogSource) Loader(ctx context.Context, game string) (string, error) {
-	return cachedCatalog().StableLoader(ctx, game)
+// Loader returns the newest loader build of one game release.
+func (catalogSource) Loader(ctx context.Context, publisher, game string) (string, error) {
+	catalog := cachedCatalog()
+	switch publisher {
+	case minecraft.PublisherNeoForge:
+		return catalog.NeoForgeLatest(ctx, game)
+	case minecraft.PublisherForge:
+		return catalog.ForgeLatest(ctx, game)
+	default:
+		return catalog.StableLoader(ctx, game)
+	}
 }
 
 // cachedCatalog is the catalog a command uses: disk cache, then network.

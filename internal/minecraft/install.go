@@ -40,11 +40,18 @@ type Opener interface {
 type Installer struct {
 	Catalog Catalog
 	Open    Opener
+	// Run executes the loader installer; nil uses java on this machine.
+	Run runner
 }
 
-// ServerPath returns the server jar inside an install directory.
-func (Installer) ServerPath(installDir string) string {
-	return filepath.Join(installDir, JarName)
+// ServerPath returns the entry point of one instance. A launcher-based loader
+// keeps its libraries next to the world, so its entry point lives in the data
+// directory; the jar builders keep it in the install directory.
+func (Installer) ServerPath(inst instance.Instance) string {
+	if inst.Minecraft != nil && (inst.Minecraft.Publisher == PublisherNeoForge || inst.Minecraft.Publisher == PublisherForge) {
+		return filepath.Join(inst.DataDir, RunScript)
+	}
+	return filepath.Join(inst.InstallDir, JarName)
 }
 
 // Install downloads and verifies the jar of the instance build.
@@ -53,6 +60,10 @@ func (i Installer) Install(ctx context.Context, inst instance.Instance, out io.W
 		return fmt.Errorf("instance %q has no minecraft build: %w", inst.Name, instance.ErrInvalid)
 	}
 	build := *inst.Minecraft
+
+	if build.Publisher == PublisherNeoForge || build.Publisher == PublisherForge {
+		return i.installLoader(ctx, inst, build, out)
+	}
 
 	artifact, err := i.artifact(ctx, build)
 	if err != nil {
@@ -71,11 +82,47 @@ func (i Installer) Install(ctx context.Context, inst instance.Instance, out io.W
 		label += " " + build.LoaderVersion
 	}
 	fmt.Fprintf(out, "minecraft: downloading %s %s (%s)\n", label, build.Version, size)
-	if err := i.download(ctx, artifact, i.ServerPath(inst.InstallDir)); err != nil {
+	if err := i.download(ctx, artifact, filepath.Join(inst.InstallDir, JarName)); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "minecraft: %s is ready\n", i.ServerPath(inst.InstallDir))
+	fmt.Fprintf(out, "minecraft: %s is ready\n", i.ServerPath(inst))
 	return nil
+}
+
+// installLoader downloads a loader installer and runs it in the data directory,
+// because the libraries, the argument file and the world have to share one.
+func (i Installer) installLoader(ctx context.Context, inst instance.Instance, build instance.MinecraftSettings, out io.Writer) error {
+	java, err := JVM(build.Java)
+	if err != nil {
+		return err
+	}
+	artifact, err := i.loaderInstaller(ctx, build)
+	if err != nil {
+		return err
+	}
+
+	fmt.Fprintf(out, "minecraft: downloading the %s %s installer\n", build.Publisher, build.LoaderVersion)
+	run := i.Run
+	if run == nil {
+		run = runJava
+	}
+	if err := installWithInstaller(ctx, i.Catalog, i.Open, artifact, inst.DataDir, java, run, out); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "minecraft: %s is ready\n", i.ServerPath(inst))
+	return nil
+}
+
+// loaderInstaller returns the installer of a launcher-based build.
+func (i Installer) loaderInstaller(ctx context.Context, build instance.MinecraftSettings) (Artifact, error) {
+	switch build.Publisher {
+	case PublisherNeoForge:
+		return i.Catalog.NeoForgeInstaller(ctx, build.LoaderVersion)
+	case PublisherForge:
+		return i.Catalog.ForgeInstaller(ctx, build.Version, build.LoaderVersion)
+	default:
+		return Artifact{}, fmt.Errorf("publisher %q has no installer: %w", build.Publisher, instance.ErrInvalid)
+	}
 }
 
 // artifact asks the catalog for the jar of one build.

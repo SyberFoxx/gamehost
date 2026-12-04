@@ -84,16 +84,30 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 | T6b | Scan a folder of jars, read `fabric.mod.json`, report compatibility | S11 | inline | done |
 | T6c | Client/server split: jar `environment` plus Modrinth by hash | S11 | inline | done |
 | T6d | Client pack: `.zip` with `mods/` and `config/`, plus `.mrpack` | S12 | inline | done |
-| T7a | NeoForge: metadata, install, launch | S13 | pending | pending |
-| T7b | Forge: metadata, install, launch | S13 | pending | pending |
+| T7a | NeoForge: metadata, install, launch | S13 | inline | done |
+| T7b | Forge: metadata, install, launch | S13 | inline | done |
 | T7c | TOML mod metadata for both loaders | S14 | pending | pending |
 | T7d | Packs per loader: `neoforge` and `forge` dependency nodes | S12, S13 | pending | pending |
 | T7e | Lobby parity: create, scan and pack in the TUI | S15 | inline | done |
 | T8 | Doctor: Java presence and the installed majors | S1 | inline | done |
 
-## Next implementation: Forge and NeoForge
+## Forge and NeoForge: contract verified
 
-Endpoints checked on 2026-12-04, before any code:
+Run for real on 2026-12-04, through the driver, on Java 25:
+
+- NeoForge `26.3.0.119` for Minecraft `26.3`: installer downloaded with its published sha1,
+  `--installServer .` in the data directory, 5.8 s, server booted and stopped clean.
+- Forge `66.1.9` for Minecraft `26.3`: same path, 10.7 s, server booted and stopped clean.
+- Both write `run.sh`, `run.bat` and `user_jvm_args.txt` next to `libraries/`, and the launch is
+  `java <heap> @user_jvm_args.txt @<libraries argument file> nogui` with the data directory as the
+  working directory.
+- The libraries force a layout change for these two: `libraries/`, the argument file and the world
+  must share one directory, so a launcher build installs into the data directory and `ServerPath`
+  answers from there. Cost to remember: a Forge data directory weighs 196 MB, a NeoForge one 141 MB,
+  so the pre-update archive copies the libraries too. Excluding `libraries/` from the archive is a
+  follow-up.
+
+Endpoints checked before coding:
 
 - NeoForge publishes its versions at
   `https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml`. The ids encode the
@@ -114,6 +128,9 @@ Endpoints checked on 2026-12-04, before any code:
   modern TUI.
 - L2. Verified the catalogs before writing anything; found the Paper v2 sunset and the new year-based
   Mojang versions. Recorded in `docs/design.md`.
+- L14. T7a and T7b landed and were run for real (see the section above). Both loaders are selectable
+  from the CLI and the lobby, install through their own installer in the data directory, and launch
+  through the argument file they write.
 - L13. The lobby reached full parity with the command line for mods: the scan form takes the Java
   major, the side filter and the online switch; the rows carry id, side, source and status; the
   missing and duplicated sections are drawn; and the pack form opens a review that names how many

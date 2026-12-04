@@ -603,14 +603,15 @@ func (i Instance) validateMinecraft() error {
 		if i.Minecraft.LoaderVersion != "" {
 			return fmt.Errorf("a %s build has no loader version, got %q: %w", i.Minecraft.Publisher, i.Minecraft.LoaderVersion, ErrInvalid)
 		}
-	case "fabric":
+	case "fabric", "neoforge", "forge":
 		if !versionPattern.MatchString(i.Minecraft.LoaderVersion) {
-			return fmt.Errorf("fabric needs a loader version such as 0.20.1, got %q: %w", i.Minecraft.LoaderVersion, ErrInvalid)
+			return fmt.Errorf("%s needs a loader version such as 0.20.1, got %q: %w",
+				i.Minecraft.Publisher, i.Minecraft.LoaderVersion, ErrInvalid)
 		}
 	case "":
 		return fmt.Errorf("pick a minecraft publisher: %w", ErrInvalid)
 	default:
-		return fmt.Errorf("minecraft publisher %q must be vanilla, paper or fabric: %w", i.Minecraft.Publisher, ErrInvalid)
+		return fmt.Errorf("minecraft publisher %q must be vanilla, paper, fabric, neoforge or forge: %w", i.Minecraft.Publisher, ErrInvalid)
 	}
 	if !versionPattern.MatchString(i.Minecraft.Version) {
 		return fmt.Errorf("minecraft version %q must be a published id such as 26.3: %w", i.Minecraft.Version, ErrInvalid)

@@ -81,7 +81,7 @@ func TestInstallWritesJar(t *testing.T) {
 		t.Fatalf("Install() error = %v", err)
 	}
 
-	got, err := os.ReadFile(installer.ServerPath(inst.InstallDir))
+	got, err := os.ReadFile(installer.ServerPath(inst))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestInstallRejectsBadHash(t *testing.T) {
 	if !errors.Is(err, ErrHash) {
 		t.Fatalf("error = %v, want %v", err, ErrHash)
 	}
-	if _, statErr := os.Stat(installer.ServerPath(inst.InstallDir)); !errors.Is(statErr, os.ErrNotExist) {
+	if _, statErr := os.Stat(installer.ServerPath(inst)); !errors.Is(statErr, os.ErrNotExist) {
 		t.Errorf("server.jar exists after a bad hash: %v", statErr)
 	}
 }

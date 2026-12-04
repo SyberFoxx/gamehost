@@ -107,9 +107,9 @@ func lobbyCreate(settings tui.Settings) (tui.Detail, error) {
 	if err != nil {
 		return tui.Detail{}, err
 	}
-	if opts.Game == instance.GameMinecraft && opts.MinecraftPublisher == minecraft.PublisherFabric && opts.MinecraftLoader == "" {
+	if opts.Game == instance.GameMinecraft && isModLoader(opts.MinecraftPublisher) && opts.MinecraftLoader == "" {
 		// Same deal as Java: without a loader the instance cannot validate.
-		if loader, err := (catalogSource{}).Loader(context.Background(), opts.MinecraftVersion); err == nil {
+		if loader, err := (catalogSource{}).Loader(context.Background(), opts.MinecraftPublisher, opts.MinecraftVersion); err == nil {
 			opts.MinecraftLoader = loader
 		}
 	}

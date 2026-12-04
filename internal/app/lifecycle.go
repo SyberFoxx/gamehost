@@ -90,7 +90,7 @@ func prepareStart(s *store.Store, inst instance.Instance) (game.Registration, ga
 	if state.Running() && process.Alive(state.PID) {
 		return game.Registration{}, game.Launch{}, "", fmt.Errorf("start instance %q: %w (pid %d)", inst.Name, ErrRunning, state.PID)
 	}
-	if _, err := os.Stat(driver.Installer.ServerPath(inst.InstallDir)); err != nil {
+	if _, err := os.Stat(driver.Installer.ServerPath(inst)); err != nil {
 		return game.Registration{}, game.Launch{}, "", fmt.Errorf("start instance %q: server is not installed, run: gamehost install %s: %w", inst.Name, inst.Name, err)
 	}
 

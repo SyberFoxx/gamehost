@@ -61,7 +61,7 @@ func (Installer) AppID() string { return AppID }
 func (Installer) InstallArgs(dir string) []string { return InstallArgs(dir) }
 
 // ServerPath returns the launch script inside an install directory.
-func (Installer) ServerPath(installDir string) string { return ServerPath(installDir) }
+func (Installer) ServerPath(inst instance.Instance) string { return ServerPath(inst.InstallDir) }
 
 // Install downloads the server files through SteamCMD.
 func (Installer) Install(ctx context.Context, inst instance.Instance, out io.Writer) error {

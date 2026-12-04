@@ -34,6 +34,19 @@ func (Runner) Launch(inst instance.Instance) (game.Launch, error) {
 	if err != nil {
 		return game.Launch{}, err
 	}
+	build := *inst.Minecraft
+	if build.Publisher == PublisherNeoForge || build.Publisher == PublisherForge {
+		if !loaderInstalled(inst.DataDir, build) {
+			return game.Launch{}, fmt.Errorf("the %s libraries are missing, run: gamehost install %s", build.Publisher, inst.Name)
+		}
+		heapFlag := fmt.Sprintf("-Xmx%dM", heap)
+		return game.Launch{
+			Path: java,
+			Args: []string{heapFlag, "@user_jvm_args.txt", "@" + loaderArgs(build), "nogui"},
+			Dir:  inst.DataDir,
+		}, nil
+	}
+
 	jar := filepath.Join(inst.InstallDir, JarName)
 	if _, err := os.Stat(jar); err != nil {
 		return game.Launch{}, fmt.Errorf("server jar missing, run: gamehost install %s: %w", inst.Name, err)
