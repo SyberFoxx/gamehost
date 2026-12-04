@@ -56,7 +56,9 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
   the loader and the Java are checked, and each mod is classified as client, server or both.
   A mod whose metadata says nothing is reported as unverified, never as compatible.
 - **S12.** A client pack can be generated from the classified list, leaving server-only mods out.
-  The default is `.zip`; `.mrpack` is offered for launchers that import it.
+  The default is `.zip`; `.mrpack` is offered for launchers that import it. A mod whose side nobody
+  could tell is never dropped silently: the flow names how many there are and asks whether to keep
+  them.
 - **S10.** The server listens on every interface: `server-ip` stays empty, so the same instance
   answers on the LAN and on a ZeroTier address. Pinning a bind address would break the friends'
   setup the author already uses.
@@ -75,7 +77,7 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 | T6c | Client/server split: jar `environment` plus Modrinth by hash | S11 | inline | done |
 | T6d | Client pack: `.zip` with `mods/` and `config/`, plus `.mrpack` | S12 | inline | done |
 | T7 | Forge / NeoForge loaders | S1 | pending | pending |
-| T8 | Doctor: Java presence and the version each server needs | S1 | pending | pending |
+| T8 | Doctor: Java presence and the installed majors | S1 | inline | done |
 
 ## Log
 
@@ -83,6 +85,9 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
   modern TUI.
 - L2. Verified the catalogs before writing anything; found the Paper v2 sunset and the new year-based
   Mojang versions. Recorded in `docs/design.md`.
+- L11. A pack no longer drops an unclassified mod silently: the command counts them, asks
+  "N mods have no side, add them anyway?" and only writes after the answer. T8 landed too: `doctor`
+  reports the java it would launch with and the majors packaged under `/usr/lib/jvm`.
 - L10. T6c and T6d landed: the scan hashes each jar with sha512, Modrinth names the project and its
   curated sides, and the pack command asks all/server/client before writing. Real run with Sodium,
   Lithium and Fabric API for 26.3: the server zip carried two jars and left Sodium out, the client

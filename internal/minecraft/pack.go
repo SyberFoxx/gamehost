@@ -33,6 +33,9 @@ type PackRequest struct {
 	Format string
 	// Include is IncludeAll, IncludeServer or IncludeClient.
 	Include string
+	// KeepUnknown carries the mods nobody could classify, which the caller
+	// asked about before writing.
+	KeepUnknown bool
 	// Folder is where the scanned jars live; they are copied from here.
 	Folder string
 	// OutDir is where the pack is written.
@@ -67,7 +70,7 @@ func BuildPack(req PackRequest) (PackResult, error) {
 		return PackResult{}, fmt.Errorf("create output directory: %w", err)
 	}
 
-	selected := SelectMods(req.Mods, req.Include)
+	selected := SelectMods(req.Mods, req.Include, req.KeepUnknown)
 	result := PackResult{Mods: len(selected)}
 	for _, mod := range selected {
 		if mod.Remote == nil || mod.Remote.URL == "" {
@@ -108,7 +111,7 @@ func BuildPack(req PackRequest) (PackResult, error) {
 // SelectMods keeps the jars a pack of one side needs. A mod nobody could
 // classify is left out of a one-sided pack, because guessing it would put a
 // server mod in a client folder or the other way around.
-func SelectMods(mods []Mod, include string) []Mod {
+func SelectMods(mods []Mod, include string, keepUnknown bool) []Mod {
 	out := make([]Mod, 0, len(mods))
 	for _, mod := range mods {
 		if mod.Problem != "" || mod.File == "" {
@@ -117,11 +120,17 @@ func SelectMods(mods []Mod, include string) []Mod {
 		side, _ := mod.Sides()
 		switch include {
 		case IncludeServer:
-			if side == SideClient || side == SideUnknown {
+			if side == SideClient {
+				continue
+			}
+			if side == SideUnknown && !keepUnknown {
 				continue
 			}
 		case IncludeClient:
-			if side == SideServer || side == SideUnknown {
+			if side == SideServer {
+				continue
+			}
+			if side == SideUnknown && !keepUnknown {
 				continue
 			}
 		}

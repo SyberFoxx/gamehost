@@ -321,6 +321,20 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
+// unclassified counts the readable mods nobody could place on a side.
+func unclassified(mods []minecraft.Mod) int {
+	count := 0
+	for _, mod := range mods {
+		if mod.Problem != "" {
+			continue
+		}
+		if side, _ := mod.Sides(); side == minecraft.SideUnknown {
+			count++
+		}
+	}
+	return count
+}
+
 // skipForSide reports whether a mod is irrelevant for the requested side.
 func skipForSide(wanted, side string) bool {
 	switch wanted {
@@ -430,16 +444,32 @@ func runModsPack(ctx context.Context, args []string, stdin io.Reader, stdout, st
 		packName = filepath.Base(filepath.Clean(folder))
 	}
 
-	selected := minecraft.SelectMods(mods, choice)
+	// A mod whose side nobody could tell would be dropped from a one-sided
+	// pack without asking, so ask before writing anything.
+	keepUnknown := false
+	if choice != minecraft.IncludeAll {
+		unknown := unclassified(mods)
+		if unknown > 0 {
+			answer, err := newWizard(stdin, stdout, nil).confirm(
+				fmt.Sprintf("%d mods have no side, add them anyway?", unknown), false)
+			if err != nil {
+				return err
+			}
+			keepUnknown = answer
+		}
+	}
+
+	selected := minecraft.SelectMods(mods, choice, keepUnknown)
 	result, err := minecraft.BuildPack(minecraft.PackRequest{
-		Name:    packName,
-		Game:    *version,
-		Loader:  *loader,
-		Format:  *format,
-		Include: choice,
-		Folder:  folder,
-		OutDir:  *out,
-		Mods:    mods,
+		Name:        packName,
+		Game:        *version,
+		Loader:      *loader,
+		Format:      *format,
+		Include:     choice,
+		KeepUnknown: keepUnknown,
+		Folder:      folder,
+		OutDir:      *out,
+		Mods:        mods,
 	})
 	if err != nil {
 		return err

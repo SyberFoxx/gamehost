@@ -255,7 +255,7 @@ version scheme changed since the driver was first planned:
   MixinExtras counts as provided by the loader, which is what the real Sodium and Lithium jars needed.
 - A pack is written from the same scan. The command asks whether it carries all mods, only the
   server side or only the client side; a mod nobody could classify stays out of a one-sided pack
-  instead of being guessed. The `.zip` holds `mods/`, a `config/` folder when one sits next to the
+  instead of being guessed, but only after the flow counts those mods and asks whether to keep them. The `.zip` holds `mods/`, a `config/` folder when one sits next to the
   jars, and a readme in Spanish, because the reader is a friend and not a developer. The `.mrpack`
   holds `modrinth.index.json` with each Modrinth download, hash and side, plus `overrides/mods/` for
   a jar no index knows, so a friend's launcher installs Minecraft and Fabric itself.

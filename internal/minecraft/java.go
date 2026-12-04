@@ -5,7 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
+	"strings"
 )
 
 // EnvJava overrides the JVM of every instance when set.
@@ -54,6 +56,56 @@ func jvm(major int, roots []string, look func(string) (string, error), getenv fu
 		return "", fmt.Errorf("java not found: install a JDK or set %s", EnvJava)
 	}
 	return path, nil
+}
+
+// InstalledJavas lists the major versions of the JDKs packaged under the
+// usual roots, newest first.
+func InstalledJavas() []int {
+	return installedJavas(jvmRoots)
+}
+
+// installedJavas lists the majors under the given roots.
+func installedJavas(roots []string) []int {
+	seen := make(map[int]bool)
+	var majors []int
+	for _, root := range roots {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			major, ok := majorFromDir(entry.Name())
+			if !ok || seen[major] {
+				continue
+			}
+			if info, err := os.Stat(filepath.Join(root, entry.Name(), "bin", "java")); err != nil || info.IsDir() {
+				continue
+			}
+			seen[major] = true
+			majors = append(majors, major)
+		}
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(majors)))
+	return majors
+}
+
+// majorFromDir reads the major out of a JDK directory name such as
+// java-25-openjdk, java-21-openjdk or jdk-17.
+func majorFromDir(name string) (int, bool) {
+	parts := strings.Split(name, "-")
+	for _, part := range parts {
+		if part == "" {
+			continue
+		}
+		value, err := strconv.Atoi(part)
+		if err == nil && value > 0 {
+			return value, true
+		}
+	}
+	return 0, false
 }
 
 // javaCommand is the launch command of one server jar.

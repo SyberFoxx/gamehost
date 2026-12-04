@@ -88,3 +88,58 @@ func TestModsScanSide(t *testing.T) {
 		t.Errorf("the server view hides a server mod:\n%s", out)
 	}
 }
+
+// packEntry reports whether one archive holds an entry.
+func packEntry(t *testing.T, path, name string) bool {
+	t.Helper()
+
+	reader, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
+	for _, file := range reader.File {
+		if file.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// covers asking about a mod nobody could place before writing the pack
+func TestModsPackAsksAboutUnknown(t *testing.T) {
+	t.Setenv("GAMEHOST_HOME", t.TempDir())
+	folder := t.TempDir()
+	writeTestJar(t, folder, "mystery.jar", `{"id": "mystery", "name": "Mystery", "version": "1.0"}`)
+	out := t.TempDir()
+
+	stdout, err := runArgsIn(t, "y\n", "mods", "pack", folder,
+		"--offline", "--mc-version", "26.3", "--format", "zip", "--include", "server",
+		"--out", out, "--name", "amigos")
+	if err != nil {
+		t.Fatalf("mods pack error = %v\n%s", err, stdout)
+	}
+	if !strings.Contains(stdout, "have no side") {
+		t.Errorf("the question was not asked:\n%s", stdout)
+	}
+	if !packEntry(t, filepath.Join(out, "amigos.zip"), "mods/mystery.jar") {
+		t.Error("the answer yes did not include the mod")
+	}
+}
+
+// covers the mod staying out when the answer is no
+func TestModsPackSkipsUnknownOnNo(t *testing.T) {
+	t.Setenv("GAMEHOST_HOME", t.TempDir())
+	folder := t.TempDir()
+	writeTestJar(t, folder, "mystery.jar", `{"id": "mystery", "name": "Mystery", "version": "1.0"}`)
+	out := t.TempDir()
+
+	if _, err := runArgsIn(t, "n\n", "mods", "pack", folder,
+		"--offline", "--mc-version", "26.3", "--format", "zip", "--include", "server",
+		"--out", out, "--name", "amigos"); err != nil {
+		t.Fatalf("mods pack error = %v", err)
+	}
+	if packEntry(t, filepath.Join(out, "amigos.zip"), "mods/mystery.jar") {
+		t.Error("the answer no still included the mod")
+	}
+}

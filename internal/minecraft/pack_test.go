@@ -165,10 +165,10 @@ func TestSelectModsUnknown(t *testing.T) {
 		{File: "a.jar", ID: "a", Environment: ""},
 		{File: "b.jar", ID: "b", Environment: EnvClient},
 	}
-	if got := SelectMods(mods, IncludeClient); len(got) != 1 || got[0].ID != "b" {
+	if got := SelectMods(mods, IncludeClient, false); len(got) != 1 || got[0].ID != "b" {
 		t.Errorf("client = %v, want only the classified one", got)
 	}
-	if got := SelectMods(mods, IncludeAll); len(got) != 2 {
+	if got := SelectMods(mods, IncludeAll, false); len(got) != 2 {
 		t.Errorf("all = %v, want both", got)
 	}
 }

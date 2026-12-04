@@ -6,8 +6,11 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"strconv"
+	"strings"
 	"text/tabwriter"
 
+	"github.com/syberfoxx/gamehost/internal/minecraft"
 	"github.com/syberfoxx/gamehost/internal/steamcmd"
 )
 
@@ -69,6 +72,7 @@ func Run(root string) Report {
 			platform(runtime.GOOS, runtime.GOARCH),
 			rootWritable(root),
 			checkSteamcmd(steamcmd.Locate),
+			checkJava(minecraft.JVM, minecraft.InstalledJavas),
 			display(os.Getenv),
 		},
 	}
@@ -98,6 +102,32 @@ func Format(w io.Writer, r Report) error {
 		return fmt.Errorf("write report summary: %w", err)
 	}
 	return nil
+}
+
+// checkJava reports the JVM a Minecraft server would use. It is not required:
+// the other games run without one, so a missing Java is a warning that says what
+// to install.
+func checkJava(find func(int) (string, error), majors func() []int) Check {
+	check := Check{Name: "java"}
+	path, err := find(0)
+	if err != nil {
+		check.Status = Warn
+		check.Detail = "no java found; a Minecraft server needs a JDK, such as jdk25-openjdk"
+		return check
+	}
+
+	check.Status = OK
+	installed := majors()
+	if len(installed) == 0 {
+		check.Detail = path + " (no packaged JDK found; install one per Minecraft version)"
+		return check
+	}
+	versions := make([]string, 0, len(installed))
+	for _, major := range installed {
+		versions = append(versions, strconv.Itoa(major))
+	}
+	check.Detail = fmt.Sprintf("%s; installed majors: %s", path, strings.Join(versions, ", "))
+	return check
 }
 
 // platform rejects operating systems the process supervisor cannot support.
