@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"slices"
@@ -15,23 +16,27 @@ import (
 )
 
 // runCreate writes a new instance configuration.
-func runCreate(args []string, stdout, stderr io.Writer) error {
+func runCreate(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs := newFlagSet("create", stderr)
-	gameName := fs.String("game", instance.GameCoreKeeper, "game: corekeeper, projectzomboid or dontstarvetogether")
-	maxPlayers := fs.Int("max-players", 8, "maximum players, 1-8 for core keeper, 1-100 for project zomboid and 1-64 for don't starve together")
+	gameName := fs.String("game", instance.GameCoreKeeper, "game: corekeeper, projectzomboid, dontstarvetogether or minecraft")
+	maxPlayers := fs.Int("max-players", 8, "maximum players, 1-8 for core keeper, 1-100 for project zomboid and minecraft, 1-64 for don't starve together")
 	worldName := fs.String("world-name", "", "world or server name shown to players")
 	seed := fs.String("seed", "", "world seed, empty means random (corekeeper only)")
 	mode := fs.String("mode", "normal", "world mode: normal, hard, creative or casual (corekeeper only)")
-	port := fs.Int("port", 0, "game port; 0 keeps the relay (corekeeper), 10999 (don't starve together) or 16261 (project zomboid)")
+	port := fs.Int("port", 0, "game port; 0 keeps the relay (corekeeper), 25565 (minecraft), 10999 (don't starve together) or 16261 (project zomboid)")
 	udpPort := fs.Int("udp-port", 0, "direct-connect port (projectzomboid only), default game port + 1")
 	password := fs.String("password", "", "join password: at most 28 characters for core keeper, 64 for project zomboid")
 	adminPassword := fs.String("admin-password", "", "admin password (projectzomboid only)")
-	memory := fs.String("memory", "", "JVM heap such as 4g or 4096m (projectzomboid only), empty uses 8g")
+	memory := fs.String("memory", "", "JVM heap such as 4g or 4096m (projectzomboid and minecraft), empty uses 8g or 2g")
 	autosave := fs.Int("autosave", 0, "world autosave interval in minutes (projectzomboid only), 0 keeps the game default")
 	gameID := fs.String("game-id", "", "fixed game ID, 15-28 alphanumeric characters (corekeeper only)")
 	clusterToken := fs.String("cluster-token", "", "Klei cluster token (dontstarvetogether online only)")
 	offline := fs.Bool("offline", false, "LAN-only cluster without a Klei token (dontstarvetogether only)")
 	caves := fs.Bool("caves", false, "run the Caves shard next to the Master (dontstarvetogether only)")
+	mcPublisher := fs.String("mc-publisher", "", "minecraft server build: vanilla, paper or fabric, asked when empty")
+	mcVersion := fs.String("mc-version", "", "minecraft version id such as 26.3 (minecraft only, required)")
+	eula := fs.Bool("eula", false, "accept Mojang's EULA (minecraft only); the server will not start without it")
+	onlineMode := fs.Bool("online-mode", true, "require premium accounts (minecraft only); false lets cracked clients in")
 	backupEvery := fs.String("backup-every", "", "scheduled backup interval such as 24h; off by default")
 	backupKeep := fs.Int("backup-keep", 0, "scheduled archives to keep (default 5)")
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
@@ -93,6 +98,29 @@ func runCreate(args []string, stdout, stderr io.Writer) error {
 		opts.ClusterToken = *clusterToken
 		opts.Offline = *offline
 		opts.Caves = *caves
+	case instance.GameMinecraft:
+		if set["max-players"] {
+			opts.MaxPlayers = *maxPlayers
+		}
+		opts.Port = *port
+		opts.Memory = *memory
+		plan := minecraftPlan{
+			Publisher:     *mcPublisher,
+			Version:       *mcVersion,
+			EULA:          *eula,
+			OnlineMode:    *onlineMode,
+			OnlineModeSet: set["online-mode"],
+		}
+		plan, err = newWizard(stdin, stdout, catalogSource{}).minecraft(ctx, plan)
+		if err != nil {
+			return err
+		}
+		opts.MinecraftPublisher = plan.Publisher
+		opts.MinecraftVersion = plan.Version
+		opts.MinecraftLoader = plan.Loader
+		opts.MinecraftJava = plan.Java
+		opts.EULA = plan.EULA
+		opts.MinecraftOnlineMode = plan.OnlineMode
 	default:
 		return fmt.Errorf("create: unknown game %q: %w", *gameName, ErrUsage)
 	}
@@ -144,7 +172,7 @@ func applySettings(s *store.Store, inst instance.Instance, opts instance.Options
 
 // flagGames maps an option to the games that consume it.
 var flagGames = map[string][]string{
-	"max-players":    {instance.GameCoreKeeper, instance.GameProjectZomboid, instance.GameDontStarveTogether},
+	"max-players":    {instance.GameCoreKeeper, instance.GameProjectZomboid, instance.GameDontStarveTogether, instance.GameMinecraft},
 	"seed":           {instance.GameCoreKeeper},
 	"mode":           {instance.GameCoreKeeper},
 	"password":       {instance.GameCoreKeeper, instance.GameProjectZomboid},
@@ -152,11 +180,15 @@ var flagGames = map[string][]string{
 	"name":           {instance.GameCoreKeeper},
 	"udp-port":       {instance.GameProjectZomboid},
 	"admin-password": {instance.GameProjectZomboid},
-	"memory":         {instance.GameProjectZomboid},
+	"memory":         {instance.GameProjectZomboid, instance.GameMinecraft},
 	"autosave":       {instance.GameProjectZomboid},
 	"cluster-token":  {instance.GameDontStarveTogether},
 	"offline":        {instance.GameDontStarveTogether},
 	"caves":          {instance.GameDontStarveTogether},
+	"mc-publisher":   {instance.GameMinecraft},
+	"mc-version":     {instance.GameMinecraft},
+	"eula":           {instance.GameMinecraft},
+	"online-mode":    {instance.GameMinecraft},
 }
 
 // rejectForeignFlags refuses flags that belong to another game.
@@ -182,7 +214,7 @@ func parseBackupEvery(value string) (string, error) {
 
 // optionsOf turns an instance back into the settings a new one is built from.
 func optionsOf(inst instance.Instance) instance.Options {
-	return instance.Options{
+	return withMinecraft(instance.Options{
 		Game:            inst.Game,
 		MaxPlayers:      inst.MaxPlayers,
 		WorldName:       inst.World.Name,
@@ -202,7 +234,21 @@ func optionsOf(inst instance.Instance) instance.Options {
 		BackupKeep:      inst.Backup.Keep,
 		InstallDir:      inst.InstallDir,
 		DataDir:         inst.DataDir,
+	}, inst)
+}
+
+// optionsOf keeps the Minecraft build when an instance is rebuilt, so editing a
+// setting never drops the version the player chose.
+func withMinecraft(opts instance.Options, inst instance.Instance) instance.Options {
+	if inst.Minecraft != nil {
+		opts.MinecraftPublisher = inst.Minecraft.Publisher
+		opts.MinecraftVersion = inst.Minecraft.Version
+		opts.MinecraftLoader = inst.Minecraft.LoaderVersion
+		opts.MinecraftJava = inst.Minecraft.Java
+		opts.EULA = inst.Minecraft.EULA
+		opts.MinecraftOnlineMode = inst.Minecraft.OnlineMode
 	}
+	return opts
 }
 
 // runList prints every instance as a table.
@@ -275,11 +321,11 @@ func runConfig(args []string, stdout, stderr io.Writer) error {
 	maxPlayers := fs.Int("max-players", 0, "maximum players, 1-8 for core keeper, 1-100 for project zomboid and 1-64 for don't starve together")
 	worldName := fs.String("world-name", "", "world or server name shown to players")
 	mode := fs.String("mode", "", "world mode: normal, hard, creative or casual (corekeeper only)")
-	port := fs.Int("port", 0, "game port; 0 keeps the relay (corekeeper), 10999 (don't starve together) or 16261 (project zomboid)")
+	port := fs.Int("port", 0, "game port; 0 keeps the relay (corekeeper), 25565 (minecraft), 10999 (don't starve together) or 16261 (project zomboid)")
 	udpPort := fs.Int("udp-port", 0, "direct-connect port (projectzomboid only)")
 	password := fs.String("password", "", "join password, empty clears it for core keeper and leaves the ini alone for project zomboid")
 	adminPassword := fs.String("admin-password", "", "admin password (projectzomboid only)")
-	memory := fs.String("memory", "", "JVM heap such as 4g or 4096m (projectzomboid only), empty uses 8g")
+	memory := fs.String("memory", "", "JVM heap such as 4g or 4096m (projectzomboid and minecraft), empty uses 8g or 2g")
 	autosave := fs.Int("autosave", 0, "world autosave interval in minutes (projectzomboid only), 0 keeps the game default")
 	gameID := fs.String("game-id", "", "fixed game ID, empty generates one on the next start (corekeeper only)")
 	backupEvery := fs.String("backup-every", "", "scheduled backup interval such as 24h; off disables it")
@@ -507,6 +553,21 @@ func instanceRows(inst instance.Instance) [][2]string {
 			[2]string{"autosave", autosaveSummary(inst.AutosaveMinutes)},
 			[2]string{"max players", players},
 			[2]string{"join password", orDefault(inst.Network.Password, "(none)")},
+			[2]string{"scheduled backup", backupSummary(inst.Backup)},
+		)
+	}
+	if build := inst.Minecraft; build != nil {
+		java := "from PATH"
+		if build.Java > 0 {
+			java = fmt.Sprintf("%d", build.Java)
+		}
+		return append(rows,
+			[2]string{"build", build.Publisher + " " + build.Version},
+			[2]string{"java", java},
+			[2]string{"eula", yesNo(build.EULA)},
+			[2]string{"premium", yesNo(build.OnlineMode)},
+			[2]string{"memory", inst.Memory},
+			[2]string{"max players", fmt.Sprint(inst.MaxPlayers)},
 			[2]string{"scheduled backup", backupSummary(inst.Backup)},
 		)
 	}

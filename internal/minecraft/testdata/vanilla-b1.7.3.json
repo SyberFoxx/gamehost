@@ -1,0 +1,15 @@
+{
+  "id": "b1.7.3",
+  "type": "old_beta",
+  "downloads": {
+    "client": {
+      "sha1": "fedcba9876543210fedcba9876543210fedcba98",
+      "size": 1234567,
+      "url": "https://example.invalid/objects/client-b1.7.3.jar"
+    }
+  },
+  "javaVersion": {
+    "majorVersion": 8,
+    "component": "jre-legacy"
+  }
+}

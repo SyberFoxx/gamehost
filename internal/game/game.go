@@ -1,7 +1,12 @@
 // Package game describes the game-specific parts of an install and a launch.
 package game
 
-import "github.com/syberfoxx/gamehost/internal/instance"
+import (
+	"context"
+	"io"
+
+	"github.com/syberfoxx/gamehost/internal/instance"
+)
 
 // Launch is one server command line.
 type Launch struct {
@@ -14,10 +19,13 @@ type Launch struct {
 	Extra []Launch
 }
 
-// Installer downloads and locates the server files of one game.
+// Installer downloads the server files of one game and reports where they landed.
+// SteamCMD is one implementation; a game distributed outside Steam brings its own.
 type Installer interface {
-	AppID() string
-	InstallArgs(dir string) []string
+	// Install downloads or updates the server files of one instance, streaming
+	// the progress a person would read to out.
+	Install(ctx context.Context, inst instance.Instance, out io.Writer) error
+	// ServerPath returns the server entry point inside an install directory.
 	ServerPath(installDir string) string
 }
 

@@ -204,6 +204,71 @@ instead of leaving a surface world whose portals point at nothing.
 cluster. Once a file exists, the server and the player own it; the driver never rewrites the ini
 files. Mode, PvP, the join password and the cluster description stay in `cluster.ini`.
 
+### Minecraft Java (in progress)
+
+The server is not on Steam, so it installs itself. Facts checked live on 2026-12-04, because the
+version scheme changed since the driver was first planned:
+
+- The Mojang manifest is `https://launchermeta.mojang.com/mc/game/version_manifest_v2.json`; it
+  answers with `latest.release = "26.3"`, 929 versions, and releases named by year (`26.3`, `26.2`,
+  `26.1.2`). No version list may be embedded: the catalog is read from the manifest, and each entry
+  carries a `url` whose JSON holds `downloads.server.url` and `.sha1`.
+- Paper's v2 API answers `410 sunset`. The live one is `https://fill.papermc.io/v3/projects/paper`:
+  `.versions` groups minor ids under a major (`26.3`, `26.1` → `26.1.2`), and
+  `/versions/{version}/builds` returns newest first with `channel`, `downloads["server:default"].url`
+  and `checksums.sha256`. Example: `1.21.11` build `132` is a 54,846,016-byte jar.
+- Each Mojang version JSON carries `javaVersion.majorVersion`, so the runtime is read, not guessed:
+  `26.3` → 25, `1.21.11` → 21, `1.20.4` → 17, `1.17.1` → 16. Paper's API does not publish it, but a
+  Paper version shares its id with the Vanilla release it forks, so the manifest answers for it.
+- A machine can lack Java entirely (the development one did: no `java` on `PATH`, no `/usr/lib/jvm`),
+  so `doctor` has to report it before any launch is attempted. `JVM(major)` resolves
+  `GAMEHOST_JAVA`, then `/usr/lib/jvm/java-<major>-openjdk/bin/java` and its usual aliases, then the
+  `java` on `PATH`, and its error names the package to install (`jdk25-openjdk` on Arch).
+- Runtime layout: the verified jar stays at `files/server.jar` and the process runs with `data/` as
+  its working directory, so `server.properties`, `eula.txt`, the level directories, `plugins/` and
+  the server logs all land under the data directory the backup and reset commands already own.
+- The launch is `java -Xms<heap> -Xmx<heap> -XX:+UseG1GC -jar <abs>/server.jar nogui`; the heap is
+  the instance `memory` setting, `2g` by default, and `nogui` is mandatory on a headless machine.
+- `Prepare` refuses to start without `eula=true` and writes the licence only for an instance that
+  recorded the acceptance; `server.properties` gets `server-port`, `server-ip` (empty, so the LAN and
+  ZeroTier both reach it), `max-players`, `level-name` and `level-seed`, written in place so the
+  lines the player added survive every start.
+- Verified end to end on 2026-12-04 with Paper `26.3` on Java 25: the jar downloaded in 1.5 s and
+  passed its sha256, the world generated in 4.4 s, and `stop` ended the process with exit 143 after
+  the chunks were saved.
+- `create --game minecraft` is a question flow: build (Paper or Vanilla), version (the newest
+  releases the catalog lists; older ids need `--mc-version`), mods (explained as arriving with a
+  later loader), the EULA, and premium accounts. A flag that already answers a question skips it, and
+  a plan complete through flags asks nothing and touches no network. The answers live on the
+  instance: publisher, version, Java major, `eula` and `online_mode`.
+- Fabric is a third publisher: `--mc-publisher fabric` resolves the newest stable loader for the
+  chosen game version from `https://meta.fabricmc.net/v2/versions/loader/{game}`, takes the newest
+  installer from `/v2/versions/installer`, and downloads `/server/jar` as `files/server.jar`. That jar
+  is a 178 KB launcher: on its first run it puts the Vanilla server, the loader and the libraries
+  under `data/.fabric/` and `data/libraries/`, so the layout and the backup already cover them.
+  Fabric publishes no checksum for that endpoint; the install says so instead of pretending to verify.
+- A mod folder can be scanned without starting anything: each jar's `fabric.mod.json` gives the id,
+  version, `environment`, `depends`, `provides`, `breaks` and entrypoints. The game, loader and Java
+  are checked with the Fabric version predicate (space separated terms, `~`, `^`, `x` wildcards, a
+  bare short version is a prefix range). A mod that states no Minecraft version is reported as
+  unverified, not as compatible. Fabric API's dozens of module ids collapse into one requirement, and
+  MixinExtras counts as provided by the loader, which is what the real Sodium and Lithium jars needed.
+- A pack is written from the same scan. The command asks whether it carries all mods, only the
+  server side or only the client side; a mod nobody could classify stays out of a one-sided pack
+  instead of being guessed, but only after the flow counts those mods and asks whether to keep them. The `.zip` holds `mods/`, a `config/` folder when one sits next to the
+  jars, and a readme in Spanish, because the reader is a friend and not a developer. The `.mrpack`
+  holds `modrinth.index.json` with each Modrinth download, hash and side, plus `overrides/mods/` for
+  a jar no index knows, so a friend's launcher installs Minecraft and Fabric itself.
+- The lobby reaches the same mods work: the create form offers Fabric, `Mods folder` reads a folder
+  and shows the report, and `Pack mods` asks the format and the side. A form submit may now push a
+  screen, so a read-only report opens on top of the form the player used and esc returns to it.
+- `online-mode` is a managed property, written `true` unless the player chose to let cracked clients
+  in. The EULA is a separate thing: it is always shown, its default answer is yes because a server
+  cannot start without it, and it is never accepted without the player seeing it.
+- The lobby wizard carries the same rows. The version row is loaded from the catalog while the form
+  is open, so the game or the build can be changed and the list follows; a spinner runs while it
+  reads, and a catalog failure is drawn in the row instead of leaving an empty choice.
+
 ## 3. Architecture
 
 ```mermaid
@@ -215,7 +280,9 @@ graph TD
     K --> D["internal/corekeeper"]
     K --> L["internal/projectzomboid"]
     K --> N["internal/dontstarvetogether"]
-    B --> E["internal/steamcmd"]
+    D --> E["internal/steamcmd"]
+    L --> E
+    N --> E
     B --> F["internal/backup"]
     B --> G["internal/httpapi"]
     C --> H["internal/store"]
@@ -235,12 +302,13 @@ graph TD
 | `internal/instance` | domain model and validation | M2 |
 | `internal/process` | supervise one OS process: start, signal, wait, state | M3 |
 | `internal/logs` | log file plus in-memory ring buffer and subscribers | M4 |
-| `internal/game` | driver contracts: install args, launch, join, session id and optional startup files | M7, M14 |
+| `internal/game` | driver contracts: install, launch, join, session id and optional startup files | M7, M14, M15 |
 | `internal/games` | registry that resolves a game name to its driver | M7 |
 | `internal/corekeeper` | Core Keeper driver: args, binary, `GameID.txt` | M3 |
 | `internal/projectzomboid` | Project Zomboid driver: Steam app, `start-server.sh`, ports, launcher heap | M7, M17 |
 | `internal/dontstarvetogether` | Don't Starve Together driver: Steam app, cluster files, token, offline mode | M14 |
-| `internal/steamcmd` | install/update a dedicated server through SteamCMD | M1 |
+| `internal/steamcmd` | the SteamCMD implementation of `game.Installer` | M1, M15 |
+| `internal/minecraft` | Minecraft driver: version catalogs, server jar, properties, mods | M15 |
 | `internal/backup` | tar.gz snapshots of the data directory with retention | M5 |
 | `internal/httpapi` | HTTP API plus SSE log stream and embedded UI | M6 |
 | `internal/admins` | read and write the Core Keeper `Admins.json` safely | M10 |
@@ -614,9 +682,17 @@ Each milestone is one work unit: code, tests and doc updates in the same commit.
   phase or a grace period, so both call the same start and stop helpers instead of a parallel
   implementation.
 - **Games are drivers, not branches.** `internal/game` holds two small interfaces (`Installer`,
-  `Runner`) and `internal/games` maps a name to one registration, so the CLI and the API ask for
-  install arguments, a launch command and join information without knowing the game. Adding a game
-  means one package and one registry entry.
+  `Runner`) and `internal/games` maps a name to one registration, so the CLI and the API ask for an
+  install, a launch command and join information without knowing the game. Adding a game means one
+  package and one registry entry.
+- **A catalog is fetched, never embedded.** Minecraft versions are read from the Mojang manifest and
+  Paper's `fill` v3 API through a `Fetcher`, so a new release needs no code change. `Cached` keeps
+  each body under the data directory with a TTL and falls back to the stale copy when the publisher
+  is unreachable; a cache write never fails the read.
+- **The installer owns its download.** `game.Installer` is `Install(ctx, inst, out)` plus
+  `ServerPath(dir)`, so a game distributed outside Steam brings its own fetch instead of pretending
+  to be SteamCMD arguments. `internal/steamcmd.App` is the one Steam implementation; the app layer
+  never locates SteamCMD, and a Steam-less driver installs without it.
 - **The admin list belongs to the server.** Core Keeper rewrites `Admins.json` on exit, so the
   manager only edits it while stopped, keeps the server's own shape (`index`, `privileges`, `name`,
   numeric `steamId`), renumbers from one and writes atomically. It never imports a Steam ID as text:

@@ -62,6 +62,10 @@ func lobbyBackend() tui.Backend {
 			Backups:     lobbyBackups,
 			Configure:   lobbyConfigure,
 		},
+		Folder: tui.FolderBackend{
+			Scan: lobbyScanFolder,
+			Pack: lobbyPackFolder,
+		},
 		Logs: tui.LogBackend{
 			Follow: lobbyFollow,
 		},
@@ -89,9 +93,10 @@ func lobbyBackend() tui.Backend {
 			Uninstall: lobbyServiceUninstall,
 		},
 		Env: tui.EnvBackend{
-			Doctor:  lobbyDoctor,
-			Games:   lobbyGames,
-			Version: lobbyVersion,
+			Doctor:   lobbyDoctor,
+			Games:    lobbyGames,
+			Versions: lobbyVersions,
+			Version:  lobbyVersion,
 		},
 		Panel: tui.PanelBackend{
 			Start: servePanel,

@@ -1,0 +1,320 @@
+package minecraft
+
+import (
+	"archive/zip"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Pack formats a client can install.
+const (
+	PackZip    = "zip"
+	PackMrpack = "mrpack"
+)
+
+// Which mods a pack carries.
+const (
+	IncludeAll    = "all"
+	IncludeServer = "server"
+	IncludeClient = "client"
+)
+
+// PackRequest describes one pack to write.
+type PackRequest struct {
+	// Name is the pack name shown by a launcher and used for the file.
+	Name string
+	// Game and Loader are the versions the pack pins.
+	Game   string
+	Loader string
+	// Format is PackZip or PackMrpack.
+	Format string
+	// Include is IncludeAll, IncludeServer or IncludeClient.
+	Include string
+	// KeepUnknown carries the mods nobody could classify, which the caller
+	// asked about before writing.
+	KeepUnknown bool
+	// Folder is where the scanned jars live; they are copied from here.
+	Folder string
+	// OutDir is where the pack is written.
+	OutDir string
+	// Mods are the scanned jars, already identified against Modrinth.
+	Mods []Mod
+}
+
+// PackResult reports what one pack contains.
+type PackResult struct {
+	Path string
+	// Mods is how many jars the pack carries.
+	Mods int
+	// Embedded is how many had no Modrinth download and travel inside the pack.
+	Embedded int
+}
+
+// BuildPack writes one pack and returns where it landed.
+func BuildPack(req PackRequest) (PackResult, error) {
+	switch req.Format {
+	case PackZip, PackMrpack:
+	default:
+		return PackResult{}, fmt.Errorf("format %q must be %s or %s", req.Format, PackZip, PackMrpack)
+	}
+	if req.Name == "" {
+		return PackResult{}, fmt.Errorf("a pack needs a name")
+	}
+	if req.Game == "" {
+		return PackResult{}, fmt.Errorf("a pack needs a Minecraft version")
+	}
+	if err := os.MkdirAll(req.OutDir, 0o755); err != nil {
+		return PackResult{}, fmt.Errorf("create output directory: %w", err)
+	}
+
+	selected := SelectMods(req.Mods, req.Include, req.KeepUnknown)
+	result := PackResult{Mods: len(selected)}
+	for _, mod := range selected {
+		if mod.Remote == nil || mod.Remote.URL == "" {
+			result.Embedded++
+		}
+	}
+
+	name := safeName(req.Name)
+	extension := ".zip"
+	if req.Format == PackMrpack {
+		extension = ".mrpack"
+	}
+	path := filepath.Join(req.OutDir, name+extension)
+
+	file, err := os.Create(path)
+	if err != nil {
+		return PackResult{}, fmt.Errorf("create %s: %w", path, err)
+	}
+	defer func() { _ = file.Close() }()
+
+	writer := zip.NewWriter(file)
+	if req.Format == PackMrpack {
+		err = writeMrpack(writer, req, selected)
+	} else {
+		err = writeZip(writer, req, selected)
+	}
+	if err != nil {
+		_ = writer.Close()
+		return PackResult{}, err
+	}
+	if err := writer.Close(); err != nil {
+		return PackResult{}, fmt.Errorf("finish %s: %w", path, err)
+	}
+	result.Path = path
+	return result, nil
+}
+
+// SelectMods keeps the jars a pack of one side needs. A mod nobody could
+// classify is left out of a one-sided pack, because guessing it would put a
+// server mod in a client folder or the other way around.
+func SelectMods(mods []Mod, include string, keepUnknown bool) []Mod {
+	out := make([]Mod, 0, len(mods))
+	for _, mod := range mods {
+		if mod.Problem != "" || mod.File == "" {
+			continue
+		}
+		side, _ := mod.Sides()
+		switch include {
+		case IncludeServer:
+			if side == SideClient {
+				continue
+			}
+			if side == SideUnknown && !keepUnknown {
+				continue
+			}
+		case IncludeClient:
+			if side == SideServer {
+				continue
+			}
+			if side == SideUnknown && !keepUnknown {
+				continue
+			}
+		}
+		out = append(out, mod)
+	}
+	return out
+}
+
+// writeZip writes the plain pack: the jars, the config the player already has
+// next to them and a short readme.
+func writeZip(writer *zip.Writer, req PackRequest, mods []Mod) error {
+	for _, mod := range mods {
+		if err := copyInto(writer, filepath.Join(req.Folder, mod.File), "mods/"+mod.File); err != nil {
+			return err
+		}
+	}
+	if err := copyConfig(writer, req.Folder); err != nil {
+		return err
+	}
+	return addFile(writer, "LEEME.txt", readme(req, mods, PackZip))
+}
+
+// writeMrpack writes the Modrinth pack: an index with downloads and hashes, and
+// the jars Modrinth does not know under overrides, which is how the format
+// carries a local file.
+func writeMrpack(writer *zip.Writer, req PackRequest, mods []Mod) error {
+	type mrpackFile struct {
+		Path      string            `json:"path"`
+		Hashes    map[string]string `json:"hashes"`
+		Env       map[string]string `json:"env,omitempty"`
+		Downloads []string          `json:"downloads"`
+		FileSize  int64             `json:"fileSize"`
+	}
+	index := struct {
+		FormatVersion int               `json:"formatVersion"`
+		Game          string            `json:"game"`
+		VersionID     string            `json:"versionId"`
+		Name          string            `json:"name"`
+		Files         []mrpackFile      `json:"files"`
+		Dependencies  map[string]string `json:"dependencies"`
+	}{
+		FormatVersion: 1,
+		Game:          "minecraft",
+		VersionID:     safeName(req.Name),
+		Name:          req.Name,
+		Files:         make([]mrpackFile, 0, len(mods)),
+		Dependencies:  map[string]string{"minecraft": req.Game},
+	}
+	if req.Loader != "" {
+		index.Dependencies["fabric-loader"] = req.Loader
+	}
+
+	for _, mod := range mods {
+		side, _ := mod.Sides()
+		env := map[string]string{"client": "required", "server": "required"}
+		switch side {
+		case SideClient:
+			env = map[string]string{"client": "required", "server": "unsupported"}
+		case SideServer:
+			env = map[string]string{"client": "unsupported", "server": "required"}
+		}
+
+		if mod.Remote != nil && mod.Remote.URL != "" {
+			index.Files = append(index.Files, mrpackFile{
+				Path:      "mods/" + mod.File,
+				Hashes:    map[string]string{"sha1": mod.Remote.SHA1, "sha512": mod.Remote.SHA512},
+				Env:       env,
+				Downloads: []string{mod.Remote.URL},
+				FileSize:  mod.Remote.Size,
+			})
+			continue
+		}
+		// No download means the file has to travel inside the pack.
+		if err := copyInto(writer, filepath.Join(req.Folder, mod.File), "overrides/mods/"+mod.File); err != nil {
+			return err
+		}
+	}
+	if err := copyConfigUnder(writer, req.Folder, "overrides/config"); err != nil {
+		return err
+	}
+
+	body, err := json.MarshalIndent(index, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode the pack index: %w", err)
+	}
+	if err := addFile(writer, "modrinth.index.json", string(body)+"\n"); err != nil {
+		return err
+	}
+	return addFile(writer, "LEEME.txt", readme(req, mods, PackMrpack))
+}
+
+// copyInto writes one file from disk into the archive.
+func copyInto(writer *zip.Writer, source, name string) error {
+	body, err := os.ReadFile(source)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", source, err)
+	}
+	return addFile(writer, name, string(body))
+}
+
+// addFile writes one entry.
+func addFile(writer *zip.Writer, name, body string) error {
+	entry, err := writer.Create(name)
+	if err != nil {
+		return fmt.Errorf("add %s: %w", name, err)
+	}
+	if _, err := entry.Write([]byte(body)); err != nil {
+		return fmt.Errorf("write %s: %w", name, err)
+	}
+	return nil
+}
+
+// copyConfig copies a config folder that sits next to the scanned mods.
+func copyConfig(writer *zip.Writer, folder string) error {
+	return copyConfigUnder(writer, folder, "config")
+}
+
+// copyConfigUnder copies <folder>/config into the given prefix when it exists.
+func copyConfigUnder(writer *zip.Writer, folder, prefix string) error {
+	root := filepath.Join(folder, "config")
+	info, err := os.Stat(root)
+	if err != nil || !info.IsDir() {
+		return nil
+	}
+	return filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		return copyInto(writer, path, filepath.Join(prefix, relative))
+	})
+}
+
+// readme explains how a friend installs the pack.
+func readme(req PackRequest, mods []Mod, format string) string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "%s\n\n", req.Name)
+	fmt.Fprintf(&out, "Minecraft %s", req.Game)
+	if req.Loader != "" {
+		fmt.Fprintf(&out, " con Fabric Loader %s", req.Loader)
+	}
+	out.WriteString("\n\n")
+	fmt.Fprintf(&out, "Incluye %d mods.\n\n", len(mods))
+
+	if format == PackMrpack {
+		out.WriteString("Este es un pack de Modrinth (.mrpack).\n")
+		out.WriteString("Abrilo con Prism Launcher, ATLauncher o la app de Modrinth: el launcher\n")
+		out.WriteString("instala Minecraft, Fabric y los mods solo.\n")
+		return out.String()
+	}
+
+	out.WriteString("Como instalarlo:\n")
+	out.WriteString("  1. Instala Fabric Loader")
+	if req.Loader != "" {
+		fmt.Fprintf(&out, " %s", req.Loader)
+	}
+	fmt.Fprintf(&out, " para Minecraft %s (https://fabricmc.net/use/installer/).\n", req.Game)
+	out.WriteString("  2. Copia la carpeta mods/ dentro de tu carpeta .minecraft.\n")
+	out.WriteString("  3. Si el pack trae config/, copiala tambien.\n")
+	out.WriteString("  4. Abre el launcher de Fabric y entra al servidor.\n\n")
+	out.WriteString("Los mods que son solo del servidor no estan incluidos.\n")
+	return out.String()
+}
+
+// safeName turns a pack name into a file name.
+func safeName(name string) string {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	var out strings.Builder
+	for _, r := range lower {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-', r == '_':
+			out.WriteRune(r)
+		case r == ' ' || r == '.':
+			out.WriteRune('-')
+		}
+	}
+	if out.Len() == 0 {
+		return "pack"
+	}
+	return out.String()
+}

@@ -218,8 +218,9 @@ func newAdminForm(ctx context.Context, backend AdminBackend, name string) screen
 			choiceField("privileges", "Privileges", "limited is Core Keeper only; DST admins are always full", "full",
 				choice{"full", "full"}, choice{"limited", "limited"}),
 		},
-		submit: func(values map[string]string) (string, error) {
-			return backend.Add(name, values["steam"], values["display"], values["privileges"] == "limited")
+		submit: func(values map[string]string) (string, screen, error) {
+			text, err := backend.Add(name, values["steam"], values["display"], values["privileges"] == "limited")
+			return text, nil, err
 		},
 	}
 }

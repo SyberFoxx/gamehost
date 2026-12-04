@@ -54,7 +54,7 @@ commands:
   install   download the server files of an instance
   list      list instances
   logs      print or follow the newest log of an instance
-  mods      list, add or remove the mods of an instance
+  mods      list, add or remove the mods of an instance, or scan a folder
   restore   replace the world data from a backup
   serve     serve the HTTP API and web panel
   service   install or remove the systemd units of an instance
@@ -86,6 +86,8 @@ mods subcommands:
   mods list <name>
   mods add <name> <id> [--workshop]
   mods remove <name> <id> [--workshop]
+  mods scan <folder> [--mc-version 26.3] [--loader 0.20.1] [--java 25]
+  mods pack <folder> --out <dir> [--format zip|mrpack] [--include all|server|client]
 
 world subcommands:
   world recreate <name> --yes   delete the generated world; next start makes a new one
@@ -111,7 +113,7 @@ Run gamehost with no command on a terminal to open the interactive lobby.
 `
 
 // Run executes one command and returns its error.
-func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		// A person at a terminal gets the lobby; everything else gets the usage.
 		if wantsLobby(args, stdout, os.Stdin) {
@@ -123,7 +125,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 
 	switch args[0] {
 	case "create":
-		return runCreate(args[1:], stdout, stderr)
+		return runCreate(ctx, args[1:], stdin, stdout, stderr)
 	case "install", "update":
 		return runDownload(ctx, args[0], args[1:], stdout, stderr)
 	case "import-world":
@@ -135,7 +137,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "config":
 		return runConfig(args[1:], stdout, stderr)
 	case "mods":
-		return runMods(args[1:], stdout, stderr)
+		return runMods(ctx, args[1:], stdin, stdout, stderr)
 	case "world":
 		return runWorld(args[1:], stdout, stderr)
 	case "admin":

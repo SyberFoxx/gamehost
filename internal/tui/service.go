@@ -161,13 +161,13 @@ func (s *service) optionsForm() tea.Cmd {
 			textField("binary", "Binary", "empty uses this gamehost binary", opts.Binary),
 			textField("systemctl", "systemctl", "empty searches PATH", opts.Systemctl),
 		},
-		submit: func(values map[string]string) (string, error) {
+		submit: func(values map[string]string) (string, screen, error) {
 			s.opts = ServiceOptions{
 				UnitDir:   strings.TrimSpace(values["dir"]),
 				Binary:    strings.TrimSpace(values["binary"]),
 				Systemctl: strings.TrimSpace(values["systemctl"]),
 			}
-			return "systemd options saved", nil
+			return "systemd options saved", nil, nil
 		},
 	})
 }

@@ -144,8 +144,9 @@ func (m *mods) add(workshop bool) tea.Cmd {
 		fields: []formField{
 			textField("id", label, help, ""),
 		},
-		submit: func(values map[string]string) (string, error) {
-			return backend.Add(name, values["id"], workshop)
+		submit: func(values map[string]string) (string, screen, error) {
+			text, err := backend.Add(name, values["id"], workshop)
+			return text, nil, err
 		},
 	})
 }

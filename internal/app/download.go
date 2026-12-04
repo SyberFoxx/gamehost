@@ -13,7 +13,6 @@ import (
 	"github.com/syberfoxx/gamehost/internal/backup"
 	"github.com/syberfoxx/gamehost/internal/games"
 	"github.com/syberfoxx/gamehost/internal/instance"
-	"github.com/syberfoxx/gamehost/internal/steamcmd"
 	"github.com/syberfoxx/gamehost/internal/store"
 )
 
@@ -59,18 +58,13 @@ func installInstance(ctx context.Context, command string, s *store.Store, inst i
 		}
 	}
 
-	runner, err := newRunner()
-	if err != nil {
-		return err
-	}
-
 	driver, err := games.Lookup(inst.Game)
 	if err != nil {
 		return err
 	}
 
 	fmt.Fprintf(stdout, "%s: downloading server files into %s\n", command, inst.InstallDir)
-	if err := runner.Run(ctx, stdout, driver.Installer.InstallArgs(inst.InstallDir)...); err != nil {
+	if err := driver.Installer.Install(ctx, inst, stdout); err != nil {
 		return fmt.Errorf("%s instance %q: %w", command, inst.Name, err)
 	}
 	serverPath := driver.Installer.ServerPath(inst.InstallDir)
@@ -106,13 +100,4 @@ func archiveData(s *store.Store, inst instance.Instance, prefix string) (backup.
 		return backup.Result{}, fmt.Errorf("backup %q: %w", inst.Name, err)
 	}
 	return res, nil
-}
-
-// newRunner locates SteamCMD and wraps it in a runner.
-func newRunner() (steamcmd.Runner, error) {
-	path, err := steamcmd.Locate()
-	if err != nil {
-		return steamcmd.Runner{}, fmt.Errorf("%w: install SteamCMD or set %s", err, steamcmd.EnvPath)
-	}
-	return steamcmd.Runner{Path: path}, nil
 }

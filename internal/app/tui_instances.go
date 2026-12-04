@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/syberfoxx/gamehost/internal/games"
 	"github.com/syberfoxx/gamehost/internal/instance"
+	"github.com/syberfoxx/gamehost/internal/minecraft"
 	"github.com/syberfoxx/gamehost/internal/process"
 	"github.com/syberfoxx/gamehost/internal/store"
 	"github.com/syberfoxx/gamehost/internal/tui"
@@ -103,6 +105,19 @@ func lobbyCreate(settings tui.Settings) (tui.Detail, error) {
 	opts, err := createOptions(settings)
 	if err != nil {
 		return tui.Detail{}, err
+	}
+	if opts.Game == instance.GameMinecraft && opts.MinecraftPublisher == minecraft.PublisherFabric && opts.MinecraftLoader == "" {
+		// Same deal as Java: without a loader the instance cannot validate.
+		if loader, err := (catalogSource{}).Loader(context.Background(), opts.MinecraftVersion); err == nil {
+			opts.MinecraftLoader = loader
+		}
+	}
+	if opts.Game == instance.GameMinecraft && opts.MinecraftJava == 0 {
+		// The Java major only decides which runtime the launch picks; when the
+		// catalog cannot answer, the launch uses the java on PATH.
+		if java, err := (catalogSource{}).Java(context.Background(), opts.MinecraftVersion); err == nil {
+			opts.MinecraftJava = java
+		}
 	}
 	inst, err := createInstance(settings.Name, opts)
 	if err != nil {
@@ -231,6 +246,8 @@ func createOptions(settings tui.Settings) (instance.Options, error) {
 		return projectZomboidOptions(settings, instance.Options{Game: instance.GameProjectZomboid})
 	case instance.GameDontStarveTogether:
 		return dontStarveTogetherOptions(settings, instance.Options{Game: instance.GameDontStarveTogether})
+	case instance.GameMinecraft:
+		return minecraftOptions(settings, instance.Options{Game: instance.GameMinecraft}, true)
 	default:
 		return instance.Options{}, fmt.Errorf("create: unknown game %q: %w", settings.Game, ErrUsage)
 	}
@@ -246,9 +263,60 @@ func updateOptions(inst instance.Instance, settings tui.Settings) (instance.Opti
 		return projectZomboidOptions(settings, optionsOf(inst))
 	case instance.GameDontStarveTogether:
 		return dontStarveTogetherOptions(settings, optionsOf(inst))
+	case instance.GameMinecraft:
+		// The build is chosen once; editing keeps the stored publisher and version.
+		return minecraftOptions(settings, optionsOf(inst), false)
 	default:
 		return instance.Options{}, fmt.Errorf("config: unknown game %q: %w", inst.Game, ErrUsage)
 	}
+}
+
+// lobbyVersions lists the releases of one Minecraft build for the wizard.
+func lobbyVersions(publisher string) ([]string, error) {
+	versions, err := catalogSource{}.List(context.Background(), publisher)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(versions))
+	for _, version := range versions {
+		if version.Channel == minecraft.ChannelRelease {
+			ids = append(ids, version.ID)
+		}
+	}
+	return ids, nil
+}
+
+// minecraftOptions fills the Minecraft half of an instance. A fresh instance
+// takes the build from the form; an edit keeps the stored one, because the jar
+// and the world were generated with it.
+func minecraftOptions(settings tui.Settings, opts instance.Options, fresh bool) (instance.Options, error) {
+	if fresh {
+		version := strings.TrimSpace(settings.MinecraftVersion)
+		if version == "" {
+			return instance.Options{}, fmt.Errorf("pick a Minecraft version (the catalog may be offline): %w", ErrUsage)
+		}
+		publisher := strings.TrimSpace(settings.MinecraftPublisher)
+		if publisher == "" {
+			publisher = minecraft.PublisherPaper
+		}
+		opts.MinecraftPublisher = publisher
+		opts.MinecraftVersion = version
+		opts.EULA = settings.EULA == "yes"
+		opts.MinecraftOnlineMode = settings.OnlineMode != "no"
+	}
+
+	players, err := parseInt("max players", settings.MaxPlayers)
+	if err != nil {
+		return instance.Options{}, err
+	}
+	port, err := parseInt("port", settings.Port)
+	if err != nil {
+		return instance.Options{}, err
+	}
+	opts.MaxPlayers = players
+	opts.Port = port
+	opts.Memory = settings.Memory
+	return opts, nil
 }
 
 // coreKeeperOptions fills the Core Keeper half of an instance.
@@ -381,23 +449,135 @@ func parseInt(field, value string) (int, error) {
 // settingsOf turns an instance into the editable settings DTO.
 func settingsOf(inst instance.Instance) tui.Settings {
 	return tui.Settings{
-		Game:            inst.Game,
-		Name:            inst.Name,
-		WorldName:       inst.World.Name,
-		Seed:            inst.World.Seed,
-		Mode:            string(inst.World.Mode),
-		MaxPlayers:      intOrEmpty(inst.MaxPlayers),
-		Port:            strconv.Itoa(inst.Network.Port),
-		UDPPort:         strconv.Itoa(inst.Network.UDPPort),
-		Password:        inst.Network.Password,
-		AdminPassword:   inst.AdminPassword,
-		Memory:          inst.Memory,
-		AutosaveMinutes: intOrEmpty(inst.AutosaveMinutes),
-		GameID:          inst.GameID,
-		Network:         inst.Network.Mode,
-		ClusterToken:    inst.ClusterToken,
-		Caves:           yesNo(inst.Caves),
-		BackupEvery:     inst.Backup.Every,
-		BackupKeep:      strconv.Itoa(inst.Backup.Keep),
+		Game:               inst.Game,
+		Name:               inst.Name,
+		WorldName:          inst.World.Name,
+		Seed:               inst.World.Seed,
+		Mode:               string(inst.World.Mode),
+		MaxPlayers:         intOrEmpty(inst.MaxPlayers),
+		Port:               strconv.Itoa(inst.Network.Port),
+		UDPPort:            strconv.Itoa(inst.Network.UDPPort),
+		Password:           inst.Network.Password,
+		AdminPassword:      inst.AdminPassword,
+		Memory:             inst.Memory,
+		AutosaveMinutes:    intOrEmpty(inst.AutosaveMinutes),
+		GameID:             inst.GameID,
+		Network:            inst.Network.Mode,
+		ClusterToken:       inst.ClusterToken,
+		Caves:              yesNo(inst.Caves),
+		MinecraftPublisher: minecraftPublisher(inst),
+		MinecraftVersion:   minecraftVersion(inst),
+		EULA:               minecraftEULA(inst),
+		OnlineMode:         minecraftOnlineMode(inst),
+		BackupEvery:        inst.Backup.Every,
+		BackupKeep:         strconv.Itoa(inst.Backup.Keep),
 	}
+}
+
+// minecraftPublisher returns the stored build, empty for other games.
+func minecraftPublisher(inst instance.Instance) string {
+	if inst.Minecraft == nil {
+		return ""
+	}
+	return inst.Minecraft.Publisher
+}
+
+// minecraftVersion returns the stored version, empty for other games.
+func minecraftVersion(inst instance.Instance) string {
+	if inst.Minecraft == nil {
+		return ""
+	}
+	return inst.Minecraft.Version
+}
+
+// minecraftEULA reports the licence as the form spells answers.
+func minecraftEULA(inst instance.Instance) string {
+	if inst.Minecraft == nil {
+		return ""
+	}
+	return yesNo(inst.Minecraft.EULA)
+}
+
+// minecraftOnlineMode reports the premium switch as the form spells answers.
+func minecraftOnlineMode(inst instance.Instance) string {
+	if inst.Minecraft == nil || inst.Minecraft.OnlineMode {
+		return "yes"
+	}
+	return "no"
+}
+
+// lobbyScanFolder reads a folder of mods for the lobby.
+func lobbyScanFolder(folder, game, loader string) (tui.FolderReport, error) {
+	mods, err := minecraft.ScanDir(folder)
+	if err != nil {
+		return tui.FolderReport{}, err
+	}
+
+	note := ""
+	if _, err := minecraft.Identify(context.Background(), mods, minecraft.NewModrinth()); err != nil {
+		note = "Modrinth was not reachable; the sides come from the jars"
+	}
+
+	target := minecraft.Target{Game: game, Loader: loader}
+	rows := make([][2]string, 0, len(mods))
+	blocked := 0
+	for _, mod := range mods {
+		side, _ := mod.Sides()
+		status := "ok"
+		if target.Game != "" {
+			for _, issue := range mod.Check(target) {
+				if issue.Fatal {
+					blocked++
+					status = issue.Text
+					break
+				}
+			}
+		}
+		if mod.Problem != "" && status == "ok" {
+			status = mod.Problem
+		}
+		rows = append(rows, [2]string{mod.Name, side + " · " + status})
+	}
+
+	if target.Game != "" {
+		if blocked > 0 {
+			note = fmt.Sprintf("checked against Minecraft %s: %d of %d mods cannot run. %s",
+				target.Game, blocked, len(mods), note)
+		} else {
+			note = fmt.Sprintf("checked against Minecraft %s: no blockers in %d mods. %s",
+				target.Game, len(mods), note)
+		}
+	}
+	return tui.FolderReport{Rows: rows, Footer: strings.TrimSpace(note)}, nil
+}
+
+// lobbyPackFolder writes a pack from the lobby.
+func lobbyPackFolder(settings tui.PackSettings) (string, error) {
+	mods, err := minecraft.ScanDir(settings.Folder)
+	if err != nil {
+		return "", err
+	}
+	if _, err := minecraft.Identify(context.Background(), mods, minecraft.NewModrinth()); err != nil {
+		// The pack still works: every jar travels inside it.
+		_ = err
+	}
+
+	selected := minecraft.SelectMods(mods, settings.Include, false)
+	result, err := minecraft.BuildPack(minecraft.PackRequest{
+		Name:    settings.Name,
+		Game:    settings.Game,
+		Loader:  settings.Loader,
+		Format:  settings.Format,
+		Include: settings.Include,
+		Folder:  settings.Folder,
+		OutDir:  settings.Out,
+		Mods:    mods,
+	})
+	if err != nil {
+		return "", err
+	}
+	if skipped := len(mods) - len(selected); skipped > 0 {
+		return fmt.Sprintf("%s (%d mods, %d left out)", result.Path, result.Mods, skipped), nil
+	}
+	return fmt.Sprintf("%s (%d mods)", result.Path, result.Mods), nil
 }

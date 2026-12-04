@@ -2,12 +2,15 @@
 package projectzomboid
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strconv"
 
 	"github.com/syberfoxx/gamehost/internal/game"
 	"github.com/syberfoxx/gamehost/internal/instance"
+	"github.com/syberfoxx/gamehost/internal/steamcmd"
 )
 
 const (
@@ -59,6 +62,11 @@ func (Installer) InstallArgs(dir string) []string { return InstallArgs(dir) }
 
 // ServerPath returns the launch script inside an install directory.
 func (Installer) ServerPath(installDir string) string { return ServerPath(installDir) }
+
+// Install downloads the server files through SteamCMD.
+func (Installer) Install(ctx context.Context, inst instance.Instance, out io.Writer) error {
+	return steamcmd.App{ID: AppID, Args: InstallArgs, Server: ServerPath}.Install(ctx, inst, out)
+}
 
 // Runner exposes the launch contract as a game.Runner.
 type Runner struct{}

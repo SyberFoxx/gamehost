@@ -60,7 +60,7 @@ Candidates, easiest first:
 | Valheim (`896660`) | SteamCMD anonymous | `valheim_server.x86_64` with `-name -port -world -password -public`; needs `SteamAppId=892970` and `steamclient.so`; also needs `Env` in `game.Launch` |
 | Palworld (`2394010`) | SteamCMD anonymous plus app `1007` libs | `PalServer.sh`, `PalWorldSettings.ini`, 8211 UDP plus the 27015 query port; memory hungry |
 | tModLoader (`1281930`) | SteamCMD anonymous | Terraria with mods: same flags plus the mod loader |
-| Minecraft Java | not on Steam: Mojang or Paper jar, EULA, Java runtime | needs a general install strategy instead of SteamCMD args, `server.properties`, RCON |
+| Minecraft Java | not on Steam: Mojang or Paper jar, EULA, Java runtime | in progress (`odd/tasks/minecraft.md`): `server.properties`, EULA gate, RCON |
 | Factorio (`427520`) | authenticated SteamCMD login, or the headless tarball from factorio.com | `factorio --start-server`, `server-settings.json`; anonymous SteamCMD does not work, so the installer needs a login or tarball path |
 
 ## Testing

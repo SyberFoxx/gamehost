@@ -1,19 +1,23 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"path/filepath"
+	"sort"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/syberfoxx/gamehost/internal/game"
 	"github.com/syberfoxx/gamehost/internal/games"
 	"github.com/syberfoxx/gamehost/internal/instance"
+	"github.com/syberfoxx/gamehost/internal/minecraft"
 	"github.com/syberfoxx/gamehost/internal/store"
 )
 
 // runMods lists, adds or removes the mods of one instance.
-func runMods(args []string, stdout, stderr io.Writer) error {
+func runMods(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return fmt.Errorf("mods needs a subcommand: list, add or remove: %w", ErrUsage)
 	}
@@ -24,8 +28,12 @@ func runMods(args []string, stdout, stderr io.Writer) error {
 		return runModsAdd(args[1:], stdout, stderr)
 	case "remove":
 		return runModsRemove(args[1:], stdout, stderr)
+	case "scan":
+		return runModsScan(args[1:], stdout, stderr)
+	case "pack":
+		return runModsPack(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		return fmt.Errorf("unknown mods subcommand %q (want list, add or remove): %w", args[0], ErrUsage)
+		return fmt.Errorf("unknown mods subcommand %q (want list, add, remove, scan or pack): %w", args[0], ErrUsage)
 	}
 }
 
@@ -212,4 +220,268 @@ func removeMod(s *store.Store, inst instance.Instance, id string, workshop bool)
 	}
 	*list = kept
 	return store.SaveMods(inst, mods)
+}
+
+// runModsScan reads a folder of jars and reports what each one needs.
+func runModsScan(args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("mods scan", stderr)
+	version := fs.String("mc-version", "", "Minecraft version to check against, such as 26.3")
+	loader := fs.String("loader", "", "Fabric loader version to check against, such as 0.20.1")
+	java := fs.Int("java", 0, "Java major to check against")
+	side := fs.String("side", "", "only report mods this side needs: client or server")
+	offline := fs.Bool("offline", false, "skip the Modrinth lookup and trust only the jars")
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
+		return usageError(err)
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("mods scan needs exactly one folder: %w", ErrUsage)
+	}
+
+	folder := fs.Arg(0)
+	mods, err := minecraft.ScanDir(folder)
+	if err != nil {
+		return err
+	}
+	if !*offline {
+		matched, err := minecraft.Identify(context.Background(), mods, minecraft.NewModrinth())
+		switch {
+		case err != nil:
+			fmt.Fprintf(stdout, "note    Modrinth could not be asked (%v); sides come from the jars\n\n", err)
+		default:
+			fmt.Fprintf(stdout, "checked %d of %d jars against Modrinth\n\n", matched, len(mods))
+		}
+	}
+
+	wanted := strings.TrimSpace(*side)
+	switch wanted {
+	case "", minecraft.SideClient, minecraft.SideServer:
+	default:
+		return fmt.Errorf("side %q must be client or server: %w", wanted, ErrUsage)
+	}
+
+	target := minecraft.Target{Game: *version, Loader: *loader, Java: *java}
+	missing := minecraft.Missing(mods)
+	duplicates := minecraft.Duplicates(mods)
+
+	fmt.Fprintf(stdout, "folder  %s\n", folder)
+	if target.Game != "" {
+		fmt.Fprintf(stdout, "target  minecraft %s", target.Game)
+		if target.Loader != "" {
+			fmt.Fprintf(stdout, " · fabric %s", target.Loader)
+		}
+		if target.Java > 0 {
+			fmt.Fprintf(stdout, " · java %d", target.Java)
+		}
+		fmt.Fprintln(stdout)
+	}
+	fmt.Fprintln(stdout)
+
+	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "MOD\tID\tVERSION\tSIDE\tFROM\tSTATUS")
+	blocked := 0
+	for _, mod := range mods {
+		modSide, verified := mod.Sides()
+		status := "ok"
+		var issues []minecraft.Issue
+		if target.Game != "" {
+			issues = mod.Check(target)
+			for _, issue := range issues {
+				if issue.Fatal {
+					blocked++
+					status = issue.Text
+					break
+				}
+			}
+			if status == "ok" && len(issues) > 0 {
+				status = issues[0].Text
+			}
+		}
+		if !verified && status == "ok" {
+			status = "side inferred"
+		}
+		if skipForSide(wanted, modSide) {
+			continue
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
+			mod.Name, orDash(mod.ID), orDash(mod.Version), modSide, mod.Source(), status)
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+
+	writeMissing(stdout, missing)
+	writeDuplicates(stdout, duplicates)
+	if target.Game != "" {
+		if blocked > 0 {
+			fmt.Fprintf(stdout, "\n%d mods cannot run on this server\n", blocked)
+		} else {
+			fmt.Fprintln(stdout, "\nno blockers for this server")
+		}
+	}
+	return nil
+}
+
+// unclassified counts the readable mods nobody could place on a side.
+func unclassified(mods []minecraft.Mod) int {
+	count := 0
+	for _, mod := range mods {
+		if mod.Problem != "" {
+			continue
+		}
+		if side, _ := mod.Sides(); side == minecraft.SideUnknown {
+			count++
+		}
+	}
+	return count
+}
+
+// skipForSide reports whether a mod is irrelevant for the requested side.
+func skipForSide(wanted, side string) bool {
+	switch wanted {
+	case minecraft.SideClient:
+		return side == minecraft.SideServer
+	case minecraft.SideServer:
+		return side == minecraft.SideClient
+	default:
+		return false
+	}
+}
+
+// writeMissing prints the dependencies no scanned mod provides.
+func writeMissing(stdout io.Writer, missing map[string][]string) {
+	if len(missing) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(missing))
+	for id := range missing {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	fmt.Fprintln(stdout, "\nMISSING DEPENDENCIES")
+	for _, id := range ids {
+		fmt.Fprintf(stdout, "  %s needs %s\n", id, strings.Join(missing[id], ", "))
+	}
+}
+
+// writeDuplicates prints the mods installed more than once.
+func writeDuplicates(stdout io.Writer, duplicates map[string][]string) {
+	if len(duplicates) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(duplicates))
+	for id := range duplicates {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	fmt.Fprintln(stdout, "\nINSTALLED TWICE")
+	for _, id := range ids {
+		fmt.Fprintf(stdout, "  %s: %s\n", id, strings.Join(duplicates[id], ", "))
+	}
+}
+
+// orDash keeps an empty cell readable.
+func orDash(value string) string {
+	if value == "" {
+		return "—"
+	}
+	return value
+}
+
+// runModsPack writes a pack a friend can install.
+func runModsPack(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	fs := newFlagSet("mods pack", stderr)
+	version := fs.String("mc-version", "", "Minecraft version the pack pins")
+	loader := fs.String("loader", "", "Fabric loader version the pack pins")
+	out := fs.String("out", ".", "folder to write the pack into")
+	format := fs.String("format", minecraft.PackZip, "pack format: zip or mrpack")
+	include := fs.String("include", "", "which mods to carry: all, server or client; asked when empty")
+	name := fs.String("name", "", "pack name, empty uses the folder name")
+	offline := fs.Bool("offline", false, "skip the Modrinth lookup, so every jar travels inside the pack")
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
+		return usageError(err)
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("mods pack needs exactly one folder: %w", ErrUsage)
+	}
+	if *version == "" {
+		return fmt.Errorf("mods pack needs --mc-version so the pack pins the game: %w", ErrUsage)
+	}
+
+	folder := fs.Arg(0)
+	mods, err := minecraft.ScanDir(folder)
+	if err != nil {
+		return err
+	}
+	if !*offline {
+		matched, err := minecraft.Identify(ctx, mods, minecraft.NewModrinth())
+		if err != nil {
+			fmt.Fprintf(stdout, "note    Modrinth could not be asked (%v); every jar travels inside the pack\n", err)
+		} else {
+			fmt.Fprintf(stdout, "checked %d of %d jars against Modrinth\n", matched, len(mods))
+		}
+	}
+
+	choice := *include
+	if choice == "" {
+		index, err := newWizard(stdin, stdout, nil).choose("which mods go in the pack", []string{
+			"all of them",
+			"only the server side",
+			"only the client side",
+		}, 0)
+		if err != nil {
+			return err
+		}
+		choice = []string{minecraft.IncludeAll, minecraft.IncludeServer, minecraft.IncludeClient}[index]
+	}
+	switch choice {
+	case minecraft.IncludeAll, minecraft.IncludeServer, minecraft.IncludeClient:
+	default:
+		return fmt.Errorf("include %q must be all, server or client: %w", choice, ErrUsage)
+	}
+
+	packName := *name
+	if packName == "" {
+		packName = filepath.Base(filepath.Clean(folder))
+	}
+
+	// A mod whose side nobody could tell would be dropped from a one-sided
+	// pack without asking, so ask before writing anything.
+	keepUnknown := false
+	if choice != minecraft.IncludeAll {
+		unknown := unclassified(mods)
+		if unknown > 0 {
+			answer, err := newWizard(stdin, stdout, nil).confirm(
+				fmt.Sprintf("%d mods have no side, add them anyway?", unknown), false)
+			if err != nil {
+				return err
+			}
+			keepUnknown = answer
+		}
+	}
+
+	selected := minecraft.SelectMods(mods, choice, keepUnknown)
+	result, err := minecraft.BuildPack(minecraft.PackRequest{
+		Name:        packName,
+		Game:        *version,
+		Loader:      *loader,
+		Format:      *format,
+		Include:     choice,
+		KeepUnknown: keepUnknown,
+		Folder:      folder,
+		OutDir:      *out,
+		Mods:        mods,
+	})
+	if err != nil {
+		return err
+	}
+
+	fmt.Fprintf(stdout, "\npack    %s\n", result.Path)
+	fmt.Fprintf(stdout, "mods    %d\n", result.Mods)
+	if result.Embedded > 0 {
+		fmt.Fprintf(stdout, "inside  %d without a download link\n", result.Embedded)
+	}
+	if skipped := len(mods) - len(selected); skipped > 0 {
+		fmt.Fprintf(stdout, "left out %d mods that do not belong to this side\n", skipped)
+	}
+	return nil
 }

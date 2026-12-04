@@ -167,3 +167,37 @@ func TestHealthy(t *testing.T) {
 		})
 	}
 }
+
+// covers a machine with no java at all
+func TestCheckJavaMissing(t *testing.T) {
+	t.Parallel()
+
+	check := checkJava(
+		func(int) (string, error) { return "", errors.New("not found") },
+		func() []int { return nil },
+	)
+	if check.Status != Warn {
+		t.Fatalf("status = %v, want warn", check.Status)
+	}
+	if !strings.Contains(check.Detail, "jdk25-openjdk") {
+		t.Errorf("detail = %q, want the package to install", check.Detail)
+	}
+}
+
+// covers the installed majors being reported
+func TestCheckJavaInstalled(t *testing.T) {
+	t.Parallel()
+
+	check := checkJava(
+		func(int) (string, error) { return "/usr/lib/jvm/java-25-openjdk/bin/java", nil },
+		func() []int { return []int{25, 21, 17} },
+	)
+	if check.Status != OK {
+		t.Fatalf("status = %v", check.Status)
+	}
+	for _, want := range []string{"java-25-openjdk", "25, 21, 17"} {
+		if !strings.Contains(check.Detail, want) {
+			t.Errorf("detail = %q, missing %q", check.Detail, want)
+		}
+	}
+}

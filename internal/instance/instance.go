@@ -15,6 +15,7 @@ const (
 	GameCoreKeeper         = "corekeeper"
 	GameProjectZomboid     = "projectzomboid"
 	GameDontStarveTogether = "dontstarvetogether"
+	GameMinecraft          = "minecraft"
 )
 
 // Network modes, matching the dedicated server behaviour.
@@ -51,6 +52,16 @@ const (
 
 	// DontStarveTogetherMaxPlayers is the largest lobby the server accepts.
 	DontStarveTogetherMaxPlayers = 64
+	// MinecraftPort is the default game port of a Java server.
+	MinecraftPort = 25565
+	// DefaultMinecraftMemory is the heap a Minecraft server gets when the
+	// player does not choose one. Two gigabytes boots the current release.
+	DefaultMinecraftMemory = "2g"
+	// MinecraftMaxPlayers is the largest limit the server accepts comfortably.
+	MinecraftMaxPlayers = 100
+	// DefaultMinecraftPlayers is the limit a server gets when nobody chooses one.
+	DefaultMinecraftPlayers = 20
+
 	// DontStarveTogetherPort is the default UDP port of a cluster.
 	DontStarveTogetherPort = 10999
 	// An offline cluster is LAN only and refuses to leave this range.
@@ -71,6 +82,8 @@ var ErrInvalid = errors.New("invalid instance")
 
 var (
 	namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	// versionPattern is a publisher version id: no slash, no space, no dot dot.
+	versionPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]*$`)
 	// memoryPattern is a JVM heap size: a number and megabytes or gigabytes.
 	// Smaller units cannot reach the minimum, so they are not accepted.
 	memoryPattern = regexp.MustCompile(`^([0-9]+)([mg])$`)
@@ -179,6 +192,24 @@ func (b Backup) Retention() int {
 	return DefaultBackupKeep
 }
 
+// MinecraftSettings is the server a Minecraft instance runs.
+type MinecraftSettings struct {
+	// Publisher is vanilla, paper or fabric.
+	Publisher string `json:"publisher"`
+	// Version is the id the catalog listed, such as "26.3".
+	Version string `json:"version"`
+	// LoaderVersion is the Fabric loader a fabric build runs; empty otherwise.
+	LoaderVersion string `json:"loader_version,omitempty"`
+	// Java is the major the release needs; zero uses the java on PATH.
+	Java int `json:"java,omitempty"`
+	// EULA records that the player accepted Mojang's licence. The driver never
+	// writes eula=true without it.
+	EULA bool `json:"eula,omitempty"`
+	// OnlineMode rejects clients that do not own the game. Turning it off lets
+	// a shared or offline account join, and also lets anyone use any name.
+	OnlineMode bool `json:"online_mode"`
+}
+
 // Instance is one managed server.
 type Instance struct {
 	Name          string  `json:"name"`
@@ -195,6 +226,8 @@ type Instance struct {
 	ClusterToken string `json:"cluster_token,omitempty"`
 	// Caves runs the Caves shard next to the Master on the same machine.
 	Caves bool `json:"caves,omitempty"`
+	// Minecraft is the build of a Minecraft instance and nil for every other game.
+	Minecraft *MinecraftSettings `json:"minecraft,omitempty"`
 	// Memory is the JVM heap of the Project Zomboid server, such as "4g".
 	// A Project Zomboid instance always stores one; the driver writes it into
 	// the launcher before every start.
@@ -207,25 +240,33 @@ type Instance struct {
 
 // Options carries the user-facing settings of a new instance.
 type Options struct {
-	Game            string
-	MaxPlayers      int
-	WorldName       string
-	Seed            string
-	Mode            Mode
-	Port            int
-	UDPPort         int
-	Password        string
-	AdminPassword   string
-	GameID          string
-	ClusterToken    string
-	Offline         bool
-	Caves           bool
-	Memory          string
-	AutosaveMinutes int
-	BackupEvery     string
-	BackupKeep      int
-	InstallDir      string
-	DataDir         string
+	Game          string
+	MaxPlayers    int
+	WorldName     string
+	Seed          string
+	Mode          Mode
+	Port          int
+	UDPPort       int
+	Password      string
+	AdminPassword string
+	GameID        string
+	ClusterToken  string
+	Offline       bool
+	Caves         bool
+	// Minecraft selects the Minecraft build; Publisher and Version are required
+	// for that game.
+	MinecraftPublisher  string
+	MinecraftVersion    string
+	MinecraftJava       int
+	MinecraftOnlineMode bool
+	MinecraftLoader     string
+	EULA                bool
+	Memory              string
+	AutosaveMinutes     int
+	BackupEvery         string
+	BackupKeep          int
+	InstallDir          string
+	DataDir             string
 }
 
 // New builds an instance with defaults applied and invariants checked.
@@ -257,6 +298,14 @@ func New(name string, opts Options) (Instance, error) {
 		}
 		// The join password is an ini value the driver writes before a launch.
 		network.Password = opts.Password
+	case GameMinecraft:
+		// A Minecraft server always listens directly; ZeroTier and the LAN both
+		// reach the same port.
+		network.Mode = NetworkDirect
+		network.Port = opts.Port
+		if network.Port == 0 {
+			network.Port = MinecraftPort
+		}
 	case GameDontStarveTogether:
 		// A DST cluster is either listed by Klei or LAN only; both listen on UDP.
 		network.Mode = NetworkOnline
@@ -281,6 +330,8 @@ func New(name string, opts Options) (Instance, error) {
 			world.Name = "servertest"
 		case GameDontStarveTogether:
 			world.Name = "Don't Starve Together"
+		case GameMinecraft:
+			world.Name = "world"
 		}
 	}
 
@@ -304,6 +355,12 @@ func New(name string, opts Options) (Instance, error) {
 	if game == GameProjectZomboid && memory == "" {
 		memory = DefaultProjectZomboidMemory
 	}
+	if game == GameMinecraft && memory == "" {
+		memory = DefaultMinecraftMemory
+	}
+	if game == GameMinecraft && opts.MaxPlayers == 0 {
+		opts.MaxPlayers = DefaultMinecraftPlayers
+	}
 
 	inst := Instance{
 		Name:            name,
@@ -320,6 +377,16 @@ func New(name string, opts Options) (Instance, error) {
 		Memory:          memory,
 		AutosaveMinutes: opts.AutosaveMinutes,
 		Backup:          backup,
+	}
+	if game == GameMinecraft {
+		inst.Minecraft = &MinecraftSettings{
+			Publisher:     opts.MinecraftPublisher,
+			Version:       opts.MinecraftVersion,
+			LoaderVersion: opts.MinecraftLoader,
+			Java:          opts.MinecraftJava,
+			EULA:          opts.EULA,
+			OnlineMode:    opts.MinecraftOnlineMode,
+		}
 	}
 	if err := inst.Validate(); err != nil {
 		return Instance{}, err
@@ -367,6 +434,8 @@ func (i Instance) Validate() error {
 		return i.validateProjectZomboid()
 	case GameDontStarveTogether:
 		return i.validateDontStarveTogether()
+	case GameMinecraft:
+		return i.validateMinecraft()
 	default:
 		return fmt.Errorf("unsupported game %q: %w", i.Game, ErrInvalid)
 	}
@@ -520,6 +589,75 @@ func (i Instance) validateDontStarveTogether() error {
 		if i.Network.Mode == NetworkOffline && cavesPort > dstLanMaxPort {
 			return fmt.Errorf("offline caves port %d must be between %d and %d: %w", cavesPort, dstLanMinPort, dstLanMaxPort, ErrInvalid)
 		}
+	}
+	return nil
+}
+
+// validateMinecraft checks the launch contract of the Java server.
+func (i Instance) validateMinecraft() error {
+	if i.Minecraft == nil {
+		return fmt.Errorf("a minecraft instance needs a build: %w", ErrInvalid)
+	}
+	switch i.Minecraft.Publisher {
+	case "vanilla", "paper":
+		if i.Minecraft.LoaderVersion != "" {
+			return fmt.Errorf("a %s build has no loader version, got %q: %w", i.Minecraft.Publisher, i.Minecraft.LoaderVersion, ErrInvalid)
+		}
+	case "fabric":
+		if !versionPattern.MatchString(i.Minecraft.LoaderVersion) {
+			return fmt.Errorf("fabric needs a loader version such as 0.20.1, got %q: %w", i.Minecraft.LoaderVersion, ErrInvalid)
+		}
+	case "":
+		return fmt.Errorf("pick a minecraft publisher: %w", ErrInvalid)
+	default:
+		return fmt.Errorf("minecraft publisher %q must be vanilla, paper or fabric: %w", i.Minecraft.Publisher, ErrInvalid)
+	}
+	if !versionPattern.MatchString(i.Minecraft.Version) {
+		return fmt.Errorf("minecraft version %q must be a published id such as 26.3: %w", i.Minecraft.Version, ErrInvalid)
+	}
+	if i.Minecraft.Java < 0 {
+		return fmt.Errorf("java major %d must not be negative: %w", i.Minecraft.Java, ErrInvalid)
+	}
+	if i.World.Index != 0 || i.World.Mode != "" {
+		return fmt.Errorf("world index and mode belong to core keeper: %w", ErrInvalid)
+	}
+	// The level name is a directory the server creates, so keep it path safe.
+	if i.World.Name == "" || len(i.World.Name) > maxNameLen || !namePattern.MatchString(i.World.Name) {
+		return fmt.Errorf("level name %q must be lowercase letters, digits, - or _: %w", i.World.Name, ErrInvalid)
+	}
+	if i.MaxPlayers < 1 || i.MaxPlayers > MinecraftMaxPlayers {
+		return fmt.Errorf("max players %d must be between 1 and %d: %w", i.MaxPlayers, MinecraftMaxPlayers, ErrInvalid)
+	}
+	switch i.Network.Mode {
+	case NetworkDirect:
+	case "":
+		return fmt.Errorf("a minecraft server listens directly: %w", ErrInvalid)
+	default:
+		return fmt.Errorf("minecraft network mode %q must be %q: %w", i.Network.Mode, NetworkDirect, ErrInvalid)
+	}
+	if i.Network.Port < 1 || i.Network.Port > 65535 {
+		return fmt.Errorf("game port %d must be between 1 and 65535: %w", i.Network.Port, ErrInvalid)
+	}
+	if i.Network.UDPPort != 0 {
+		return fmt.Errorf("udp port %d is only used by project zomboid: %w", i.Network.UDPPort, ErrInvalid)
+	}
+	if i.Network.Password != "" {
+		return fmt.Errorf("the join password is a server setting, not a gamehost one: %w", ErrInvalid)
+	}
+	if i.AdminPassword != "" {
+		return fmt.Errorf("admin password is only used by project zomboid: %w", ErrInvalid)
+	}
+	if i.GameID != "" {
+		return fmt.Errorf("game id is only used by core keeper: %w", ErrInvalid)
+	}
+	if i.ClusterToken != "" || i.Caves {
+		return fmt.Errorf("the cluster token and caves shard belong to don't starve together: %w", ErrInvalid)
+	}
+	if i.AutosaveMinutes != 0 {
+		return fmt.Errorf("world autosave is only used by project zomboid: %w", ErrInvalid)
+	}
+	if _, _, err := ParseMemory(i.Memory); err != nil {
+		return err
 	}
 	return nil
 }

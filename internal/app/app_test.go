@@ -20,7 +20,16 @@ func runArgs(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 
 	var stdout, stderr bytes.Buffer
-	err := Run(context.Background(), args, &stdout, &stderr)
+	err := Run(context.Background(), args, strings.NewReader(""), &stdout, &stderr)
+	return stdout.String(), err
+}
+
+// runArgsIn executes one command line with scripted answers on stdin.
+func runArgsIn(t *testing.T, input string, args ...string) (string, error) {
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+	err := Run(context.Background(), args, strings.NewReader(input), &stdout, &stderr)
 	return stdout.String(), err
 }
 
@@ -42,7 +51,7 @@ func TestRun(t *testing.T) {
 			t.Parallel()
 
 			var stdout, stderr bytes.Buffer
-			err := Run(context.Background(), tt.args, &stdout, &stderr)
+			err := Run(context.Background(), tt.args, strings.NewReader(""), &stdout, &stderr)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Run() error = %v, want %v", err, tt.wantErr)
 			}
@@ -1302,7 +1311,7 @@ func TestServeBootStarts(t *testing.T) {
 		"serve", "--addr", "127.0.0.1:0",
 		"--start", "corekeeper",
 		"--start", "missing",
-	}, &stdout, &stderr)
+	}, strings.NewReader(""), &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("serve error = %v", err)
 	}
