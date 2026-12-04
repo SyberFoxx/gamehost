@@ -1,6 +1,7 @@
 package minecraft
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -48,6 +49,34 @@ func (h HTTPFetcher) Get(ctx context.Context, url string) ([]byte, error) {
 		return nil, fmt.Errorf("read %s: %w", url, err)
 	}
 	return body, nil
+}
+
+// Post sends a JSON body and returns the response.
+func (h HTTPFetcher) Post(ctx context.Context, url string, body []byte) ([]byte, error) {
+	client := h.Client
+	if client == nil {
+		client = &http.Client{Timeout: 20 * time.Second}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("post %s: %w", url, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "gamehost (github.com/syberfoxx/gamehost)")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("post %s: %w", url, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("post %s: %s", url, resp.Status)
+	}
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", url, err)
+	}
+	return answer, nil
 }
 
 // Cached keeps the last body of each URL on disk, so a machine without network

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"sort"
@@ -225,6 +226,7 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 	loader := fs.String("loader", "", "Fabric loader version to check against, such as 0.20.1")
 	java := fs.Int("java", 0, "Java major to check against")
 	side := fs.String("side", "", "only report mods this side needs: client or server")
+	offline := fs.Bool("offline", false, "skip the Modrinth lookup and trust only the jars")
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return usageError(err)
 	}
@@ -236,6 +238,15 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 	mods, err := minecraft.ScanDir(folder)
 	if err != nil {
 		return err
+	}
+	if !*offline {
+		matched, err := minecraft.Identify(context.Background(), mods, minecraft.NewModrinth())
+		switch {
+		case err != nil:
+			fmt.Fprintf(stdout, "note    Modrinth could not be asked (%v); sides come from the jars\n\n", err)
+		default:
+			fmt.Fprintf(stdout, "checked %d of %d jars against Modrinth\n\n", matched, len(mods))
+		}
 	}
 
 	wanted := strings.TrimSpace(*side)
@@ -263,7 +274,7 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintln(stdout)
 
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "MOD\tID\tVERSION\tSIDE\tSTATUS")
+	fmt.Fprintln(tw, "MOD\tID\tVERSION\tSIDE\tFROM\tSTATUS")
 	blocked := 0
 	for _, mod := range mods {
 		modSide, verified := mod.Sides()
@@ -288,7 +299,8 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 		if skipForSide(wanted, modSide) {
 			continue
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", mod.Name, orDash(mod.ID), orDash(mod.Version), modSide, status)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
+			mod.Name, orDash(mod.ID), orDash(mod.Version), modSide, mod.Source(), status)
 	}
 	if err := tw.Flush(); err != nil {
 		return err

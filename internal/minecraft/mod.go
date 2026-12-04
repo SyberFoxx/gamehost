@@ -2,6 +2,10 @@ package minecraft
 
 import (
 	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/sha512"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,10 +63,22 @@ type Mod struct {
 	// Provides lists the ids this jar also satisfies, which is how a bundle
 	// such as Fabric API answers for many modules.
 	Provides []string
+	// Nested lists the ids of the jars bundled inside this one, which is what
+	// Fabric API really uses to provide its modules.
+	Nested []string
+
+	// nestedFiles are the jars the manifest declares; ReadMod reads them.
+	nestedFiles []string
 
 	mainEntrypoints   int
 	clientEntrypoints int
 	serverEntrypoints int
+
+	// SHA512 identifies the jar in Modrinth, so the curated side can win over
+	// what the manifest claims.
+	SHA512 string
+	// Remote is what Modrinth says about this jar, nil when it did not answer.
+	Remote *Remote
 
 	// Problem is why the jar could not be read; empty for a readable mod.
 	Problem string
@@ -84,6 +100,9 @@ func ScanDir(dir string) ([]Mod, error) {
 		mod, err := ReadMod(filepath.Join(dir, entry.Name()))
 		if err != nil {
 			mod = Mod{File: entry.Name(), Problem: err.Error()}
+		}
+		if mod.SHA512, err = hashFile(filepath.Join(dir, entry.Name())); err != nil {
+			mod.SHA512 = ""
 		}
 		mods = append(mods, mod)
 	}
@@ -119,6 +138,7 @@ func ReadMod(path string) (Mod, error) {
 			return Mod{}, err
 		}
 		mod.File = filepath.Base(path)
+		readNested(reader, &mod)
 		return mod, nil
 	}
 	return Mod{}, ErrNotAMod
@@ -151,6 +171,9 @@ func DecodeMod(body []byte) (Mod, error) {
 		Conflicts   map[string]string          `json:"conflicts"`
 		Entrypoints map[string]json.RawMessage `json:"entrypoints"`
 		Provides    []providedID               `json:"provides"`
+		Jars        []struct {
+			File string `json:"file"`
+		} `json:"jars"`
 	}
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return Mod{}, fmt.Errorf("decode fabric.mod.json: %w", err)
@@ -174,6 +197,11 @@ func DecodeMod(body []byte) (Mod, error) {
 	for _, provided := range doc.Provides {
 		if provided.ID != "" {
 			mod.Provides = append(mod.Provides, provided.ID)
+		}
+	}
+	for _, jar := range doc.Jars {
+		if jar.File != "" {
+			mod.nestedFiles = append(mod.nestedFiles, jar.File)
 		}
 	}
 	for key, raw := range doc.Entrypoints {
@@ -210,6 +238,49 @@ func (p *providedID) UnmarshalJSON(body []byte) error {
 	return nil
 }
 
+// readNested reads the ids of the jars a bundle declares. Fabric API ships
+// dozens of modules that way, and only the nested manifests name them.
+func readNested(reader *zip.ReadCloser, mod *Mod) {
+	if len(mod.nestedFiles) == 0 {
+		return
+	}
+	entries := make(map[string]*zip.File, len(reader.File))
+	for _, file := range reader.File {
+		entries[file.Name] = file
+	}
+	for _, name := range mod.nestedFiles {
+		file, ok := entries[name]
+		if !ok {
+			continue
+		}
+		body, err := readEntry(file)
+		if err != nil {
+			continue
+		}
+		// The entry is a jar, so its own fabric.mod.json has to be read from
+		// inside it before the id means anything.
+		nested, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+		if err != nil {
+			continue
+		}
+		for _, inner := range nested.File {
+			if inner.Name != "fabric.mod.json" {
+				continue
+			}
+			manifest, err := readEntry(inner)
+			if err != nil {
+				continue
+			}
+			module, err := DecodeMod(manifest)
+			if err != nil {
+				continue
+			}
+			mod.Nested = append(mod.Nested, module.ID)
+			mod.Nested = append(mod.Nested, module.Provides...)
+		}
+	}
+}
+
 // countEntrypoints counts the items of one entrypoint list, which the format
 // allows as a single value or as an array.
 func countEntrypoints(raw json.RawMessage) int {
@@ -227,6 +298,13 @@ func countEntrypoints(raw json.RawMessage) int {
 // whether the manifest stated it: a mod that declares "*" but only registers a
 // client entrypoint is a client mod by inference, not by declaration.
 func (m Mod) Sides() (string, bool) {
+	// A curated answer beats the manifest, which often claims both when only
+	// one side is useful.
+	if m.Remote != nil {
+		if side, ok := sideOfRemote(*m.Remote); ok {
+			return side, true
+		}
+	}
 	switch m.Environment {
 	case EnvClient:
 		return SideClient, true
@@ -240,6 +318,49 @@ func (m Mod) Sides() (string, bool) {
 	default:
 		return SideUnknown, false
 	}
+}
+
+// Source reports where the side came from.
+func (m Mod) Source() string {
+	if m.Remote != nil {
+		return "modrinth"
+	}
+	return "jar"
+}
+
+// hashFile returns the sha512 of one file, the hash Modrinth indexes.
+func hashFile(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = file.Close() }()
+
+	sum := sha512.New()
+	if _, err := io.Copy(sum, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+// Identify fills the remote data of every jar Modrinth knows.
+func Identify(ctx context.Context, mods []Mod, index Modrinth) (int, error) {
+	hashes := make([]string, 0, len(mods))
+	for _, mod := range mods {
+		if mod.SHA512 != "" {
+			hashes = append(hashes, mod.SHA512)
+		}
+	}
+	found, err := index.Lookup(ctx, hashes)
+	if err != nil {
+		return 0, err
+	}
+	for i := range mods {
+		if remote, ok := found[mods[i].SHA512]; ok {
+			mods[i].Remote = &remote
+		}
+	}
+	return len(found), nil
 }
 
 // Target is what a mod is checked against.
@@ -315,6 +436,9 @@ func Missing(mods []Mod) map[string][]string {
 			provided[mod.ID] = true
 		}
 		for _, id := range mod.Provides {
+			provided[id] = true
+		}
+		for _, id := range mod.Nested {
 			provided[id] = true
 		}
 	}

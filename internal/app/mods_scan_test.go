@@ -41,7 +41,7 @@ func TestModsScan(t *testing.T) {
 		"depends": {"minecraft": "~26.3", "fabric-api": "*"}
 	}`)
 
-	out, err := runArgs(t, "mods", "scan", folder, "--mc-version", "1.21.1")
+	out, err := runArgs(t, "mods", "scan", folder, "--offline", "--mc-version", "1.21.1")
 	if err != nil {
 		t.Fatalf("mods scan error = %v\n%s", err, out)
 	}
@@ -61,7 +61,7 @@ func TestModsScanCompatible(t *testing.T) {
 		"depends": {"minecraft": "26.3", "java": ">=21"}
 	}`)
 
-	out, err := runArgs(t, "mods", "scan", folder, "--mc-version", "26.3", "--loader", "0.20.1", "--java", "25")
+	out, err := runArgs(t, "mods", "scan", folder, "--offline", "--mc-version", "26.3", "--loader", "0.20.1", "--java", "25")
 	if err != nil {
 		t.Fatalf("mods scan error = %v\n%s", err, out)
 	}
@@ -77,7 +77,7 @@ func TestModsScanSide(t *testing.T) {
 	writeTestJar(t, folder, "sodium.jar", `{"id": "sodium", "name": "Sodium", "environment": "client"}`)
 	writeTestJar(t, folder, "lithium.jar", `{"id": "lithium", "name": "Lithium", "environment": "server"}`)
 
-	out, err := runArgs(t, "mods", "scan", folder, "--side", "server")
+	out, err := runArgs(t, "mods", "scan", folder, "--offline", "--side", "server")
 	if err != nil {
 		t.Fatalf("mods scan error = %v\n%s", err, out)
 	}

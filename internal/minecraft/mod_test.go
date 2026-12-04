@@ -2,6 +2,9 @@ package minecraft
 
 import (
 	"archive/zip"
+	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -259,5 +262,144 @@ func TestMissingKnowsLoaderBundles(t *testing.T) {
 	}
 	if got := Missing(mods)["lithium"]; len(got) != 0 {
 		t.Errorf("missing = %v, want none: the loader bundles MixinExtras", got)
+	}
+}
+
+// covers the curated side winning over what the manifest claims
+func TestIdentifyPicksRemoteSide(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeJar(t, dir, "sodium.jar", `{"id": "sodium", "name": "Sodium", "environment": "*"}`)
+	mods, err := ScanDir(dir)
+	if err != nil {
+		t.Fatalf("ScanDir() error = %v", err)
+	}
+
+	hash := mods[0].SHA512
+	if hash == "" {
+		t.Fatal("ScanDir did not hash the jar")
+	}
+
+	index := Modrinth{
+		Get: func(_ context.Context, _ string) ([]byte, error) {
+			return []byte(`[{"id":"AANobbMI","slug":"sodium","title":"Sodium","client_side":"required","server_side":"unsupported"}]`), nil
+		},
+		Post: func(_ context.Context, _ string, _ []byte) ([]byte, error) {
+			return []byte(`{"` + hash + `":{"project_id":"AANobbMI"}}`), nil
+		},
+	}
+
+	matched, err := Identify(context.Background(), mods, index)
+	if err != nil {
+		t.Fatalf("Identify() error = %v", err)
+	}
+	if matched != 1 {
+		t.Fatalf("matched = %d", matched)
+	}
+	if side, verified := mods[0].Sides(); side != SideClient || !verified {
+		t.Errorf("side = %s verified=%v, want client from Modrinth", side, verified)
+	}
+	if mods[0].Source() != "modrinth" {
+		t.Errorf("source = %q", mods[0].Source())
+	}
+}
+
+// covers the lookup staying offline when the API is unreachable
+func TestIdentifyFailureKeepsJarSides(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeJar(t, dir, "lithium.jar", serverManifest)
+	mods, err := ScanDir(dir)
+	if err != nil {
+		t.Fatalf("ScanDir() error = %v", err)
+	}
+
+	index := Modrinth{
+		Get:  func(context.Context, string) ([]byte, error) { return nil, errors.New("offline") },
+		Post: func(context.Context, string, []byte) ([]byte, error) { return nil, errors.New("offline") },
+	}
+	if _, err := Identify(context.Background(), mods, index); err == nil {
+		t.Fatal("Identify() hid the failure")
+	}
+	if side, _ := mods[0].Sides(); side != SideServer {
+		t.Errorf("side = %s, want the jar answer to survive", side)
+	}
+}
+
+// nestedJar builds an in-memory jar holding one fabric.mod.json.
+func nestedJar(t *testing.T, manifest string) []byte {
+	t.Helper()
+
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	entry, err := writer.Create("fabric.mod.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := entry.Write([]byte(manifest)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+// writeBundle writes a jar whose manifest declares nested module jars.
+func writeBundle(t *testing.T, dir, name, manifest string, nested map[string][]byte) {
+	t.Helper()
+
+	file, err := os.Create(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+
+	writer := zip.NewWriter(file)
+	entry, err := writer.Create("fabric.mod.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := entry.Write([]byte(manifest)); err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range nested {
+		inner, err := writer.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := inner.Write(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// covers a bundle answering for the modules it ships inside
+func TestMissingReadsNestedModules(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeJar(t, dir, "sodium.jar", `{
+		"id": "sodium", "version": "0.9.4",
+		"depends": {"fabric-rendering-fluids-v1": "*"}
+	}`)
+	writeBundle(t, dir, "fabric-api.jar", `{
+		"id": "fabric-api", "version": "0.169.0",
+		"jars": [{"file": "META-INF/jars/mod.jar"}]
+	}`, map[string][]byte{
+		"META-INF/jars/mod.jar": nestedJar(t, `{"id": "fabric-rendering-fluids-v1"}`),
+	})
+
+	mods, err := ScanDir(dir)
+	if err != nil {
+		t.Fatalf("ScanDir() error = %v", err)
+	}
+	if got := Missing(mods)["sodium"]; len(got) != 0 {
+		t.Errorf("missing = %v, want none: the bundle ships that module", got)
 	}
 }
