@@ -71,7 +71,7 @@ func (i Installer) Install(ctx context.Context, inst instance.Instance, out io.W
 }
 
 // artifact asks the catalog for the jar of one build.
-func (i Installer) artifact(ctx context.Context, build instance.MinecraftBuild) (Artifact, error) {
+func (i Installer) artifact(ctx context.Context, build instance.MinecraftSettings) (Artifact, error) {
 	switch build.Publisher {
 	case PublisherVanilla:
 		return i.Catalog.VanillaServer(ctx, build.Version)

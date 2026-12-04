@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"slices"
@@ -15,7 +16,7 @@ import (
 )
 
 // runCreate writes a new instance configuration.
-func runCreate(args []string, stdout, stderr io.Writer) error {
+func runCreate(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs := newFlagSet("create", stderr)
 	gameName := fs.String("game", instance.GameCoreKeeper, "game: corekeeper, projectzomboid, dontstarvetogether or minecraft")
 	maxPlayers := fs.Int("max-players", 8, "maximum players, 1-8 for core keeper, 1-100 for project zomboid and minecraft, 1-64 for don't starve together")
@@ -32,9 +33,10 @@ func runCreate(args []string, stdout, stderr io.Writer) error {
 	clusterToken := fs.String("cluster-token", "", "Klei cluster token (dontstarvetogether online only)")
 	offline := fs.Bool("offline", false, "LAN-only cluster without a Klei token (dontstarvetogether only)")
 	caves := fs.Bool("caves", false, "run the Caves shard next to the Master (dontstarvetogether only)")
-	mcPublisher := fs.String("mc-publisher", "paper", "minecraft server build: vanilla or paper")
+	mcPublisher := fs.String("mc-publisher", "", "minecraft server build: vanilla or paper, asked when empty")
 	mcVersion := fs.String("mc-version", "", "minecraft version id such as 26.3 (minecraft only, required)")
 	eula := fs.Bool("eula", false, "accept Mojang's EULA (minecraft only); the server will not start without it")
+	onlineMode := fs.Bool("online-mode", true, "require premium accounts (minecraft only); false lets cracked clients in")
 	backupEvery := fs.String("backup-every", "", "scheduled backup interval such as 24h; off by default")
 	backupKeep := fs.Int("backup-keep", 0, "scheduled archives to keep (default 5)")
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
@@ -97,12 +99,27 @@ func runCreate(args []string, stdout, stderr io.Writer) error {
 		opts.Offline = *offline
 		opts.Caves = *caves
 	case instance.GameMinecraft:
-		opts.MaxPlayers = *maxPlayers
+		if set["max-players"] {
+			opts.MaxPlayers = *maxPlayers
+		}
 		opts.Port = *port
 		opts.Memory = *memory
-		opts.MinecraftPublisher = *mcPublisher
-		opts.MinecraftVersion = *mcVersion
-		opts.EULA = *eula
+		plan := minecraftPlan{
+			Publisher:     *mcPublisher,
+			Version:       *mcVersion,
+			EULA:          *eula,
+			OnlineMode:    *onlineMode,
+			OnlineModeSet: set["online-mode"],
+		}
+		plan, err = newWizard(stdin, stdout, catalogSource{}).minecraft(ctx, plan)
+		if err != nil {
+			return err
+		}
+		opts.MinecraftPublisher = plan.Publisher
+		opts.MinecraftVersion = plan.Version
+		opts.MinecraftJava = plan.Java
+		opts.EULA = plan.EULA
+		opts.MinecraftOnlineMode = plan.OnlineMode
 	default:
 		return fmt.Errorf("create: unknown game %q: %w", *gameName, ErrUsage)
 	}
@@ -170,6 +187,7 @@ var flagGames = map[string][]string{
 	"mc-publisher":   {instance.GameMinecraft},
 	"mc-version":     {instance.GameMinecraft},
 	"eula":           {instance.GameMinecraft},
+	"online-mode":    {instance.GameMinecraft},
 }
 
 // rejectForeignFlags refuses flags that belong to another game.
@@ -544,6 +562,7 @@ func instanceRows(inst instance.Instance) [][2]string {
 			[2]string{"build", build.Publisher + " " + build.Version},
 			[2]string{"java", java},
 			[2]string{"eula", yesNo(build.EULA)},
+			[2]string{"premium", yesNo(build.OnlineMode)},
 			[2]string{"memory", inst.Memory},
 			[2]string{"max players", fmt.Sprint(inst.MaxPlayers)},
 			[2]string{"scheduled backup", backupSummary(inst.Backup)},

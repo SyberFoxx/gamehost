@@ -59,6 +59,8 @@ const (
 	DefaultMinecraftMemory = "2g"
 	// MinecraftMaxPlayers is the largest limit the server accepts comfortably.
 	MinecraftMaxPlayers = 100
+	// DefaultMinecraftPlayers is the limit a server gets when nobody chooses one.
+	DefaultMinecraftPlayers = 20
 
 	// DontStarveTogetherPort is the default UDP port of a cluster.
 	DontStarveTogetherPort = 10999
@@ -190,8 +192,8 @@ func (b Backup) Retention() int {
 	return DefaultBackupKeep
 }
 
-// MinecraftBuild is the server a Minecraft instance runs.
-type MinecraftBuild struct {
+// MinecraftSettings is the server a Minecraft instance runs.
+type MinecraftSettings struct {
 	// Publisher is vanilla or paper.
 	Publisher string `json:"publisher"`
 	// Version is the id the catalog listed, such as "26.3".
@@ -201,6 +203,9 @@ type MinecraftBuild struct {
 	// EULA records that the player accepted Mojang's licence. The driver never
 	// writes eula=true without it.
 	EULA bool `json:"eula,omitempty"`
+	// OnlineMode rejects clients that do not own the game. Turning it off lets
+	// a shared or offline account join, and also lets anyone use any name.
+	OnlineMode bool `json:"online_mode"`
 }
 
 // Instance is one managed server.
@@ -220,7 +225,7 @@ type Instance struct {
 	// Caves runs the Caves shard next to the Master on the same machine.
 	Caves bool `json:"caves,omitempty"`
 	// Minecraft is the build of a Minecraft instance and nil for every other game.
-	Minecraft *MinecraftBuild `json:"minecraft,omitempty"`
+	Minecraft *MinecraftSettings `json:"minecraft,omitempty"`
 	// Memory is the JVM heap of the Project Zomboid server, such as "4g".
 	// A Project Zomboid instance always stores one; the driver writes it into
 	// the launcher before every start.
@@ -248,16 +253,17 @@ type Options struct {
 	Caves         bool
 	// Minecraft selects the Minecraft build; Publisher and Version are required
 	// for that game.
-	MinecraftPublisher string
-	MinecraftVersion   string
-	MinecraftJava      int
-	EULA               bool
-	Memory             string
-	AutosaveMinutes    int
-	BackupEvery        string
-	BackupKeep         int
-	InstallDir         string
-	DataDir            string
+	MinecraftPublisher  string
+	MinecraftVersion    string
+	MinecraftJava       int
+	MinecraftOnlineMode bool
+	EULA                bool
+	Memory              string
+	AutosaveMinutes     int
+	BackupEvery         string
+	BackupKeep          int
+	InstallDir          string
+	DataDir             string
 }
 
 // New builds an instance with defaults applied and invariants checked.
@@ -349,6 +355,9 @@ func New(name string, opts Options) (Instance, error) {
 	if game == GameMinecraft && memory == "" {
 		memory = DefaultMinecraftMemory
 	}
+	if game == GameMinecraft && opts.MaxPlayers == 0 {
+		opts.MaxPlayers = DefaultMinecraftPlayers
+	}
 
 	inst := Instance{
 		Name:            name,
@@ -367,11 +376,12 @@ func New(name string, opts Options) (Instance, error) {
 		Backup:          backup,
 	}
 	if game == GameMinecraft {
-		inst.Minecraft = &MinecraftBuild{
-			Publisher: opts.MinecraftPublisher,
-			Version:   opts.MinecraftVersion,
-			Java:      opts.MinecraftJava,
-			EULA:      opts.EULA,
+		inst.Minecraft = &MinecraftSettings{
+			Publisher:  opts.MinecraftPublisher,
+			Version:    opts.MinecraftVersion,
+			Java:       opts.MinecraftJava,
+			EULA:       opts.EULA,
+			OnlineMode: opts.MinecraftOnlineMode,
 		}
 	}
 	if err := inst.Validate(); err != nil {

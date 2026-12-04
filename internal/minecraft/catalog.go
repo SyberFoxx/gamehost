@@ -122,6 +122,18 @@ func (c Catalog) Paper(ctx context.Context) ([]Version, error) {
 	return out, nil
 }
 
+// Artifact returns the jar of one build by publisher name.
+func (c Catalog) Artifact(ctx context.Context, publisher, version string) (Artifact, error) {
+	switch publisher {
+	case PublisherVanilla:
+		return c.VanillaServer(ctx, version)
+	case PublisherPaper:
+		return c.PaperServer(ctx, version)
+	default:
+		return Artifact{}, fmt.Errorf("publisher %q must be %s or %s", publisher, PublisherVanilla, PublisherPaper)
+	}
+}
+
 // VanillaServer returns the jar of one Vanilla version.
 func (c Catalog) VanillaServer(ctx context.Context, version string) (Artifact, error) {
 	body, err := c.fetch.Get(ctx, manifestURL)

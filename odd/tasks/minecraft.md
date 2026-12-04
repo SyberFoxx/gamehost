@@ -63,7 +63,7 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 | T1 | Generic install step: `game.Installer` installs itself, `steamcmd` becomes one implementation | S8 | inline | done |
 | T2 | Version catalog: Mojang manifest + Paper `fill` v3, cached, injectable fetcher | S2, S9 | inline | done |
 | T3 | Vanilla/Paper install, EULA gate, `server.properties`, launch, world reset | S1, S6, S7 | inline | done |
-| T4 | CLI creation flow: version + mods questions | S3, S4 | inline | pending |
+| T4 | CLI creation flow: version + mods questions | S3, S4 | inline | done |
 | T5 | TUI wizard with the catalog spinner and transitions | S4, S5 | inline | pending |
 | T6 | Fabric loader | S1 | pending | pending |
 | T7 | Forge / NeoForge loaders | S1 | pending | pending |
@@ -75,6 +75,9 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
   modern TUI.
 - L2. Verified the catalogs before writing anything; found the Paper v2 sunset and the new year-based
   Mojang versions. Recorded in `docs/design.md`.
+- L6. T4 landed: `create --game minecraft` asks build, version, mods, EULA and premium, and each
+  flag that answers a question skips it. Verified against the live catalog: 15 releases with the
+  snapshot filtered out, `java 25` detected, and a real server booted with `online-mode=false`.
 - L5. T3 landed and was run for real: `create --game minecraft --mc-version 26.3 --eula`,
   `install` (Paper `26.3`, sha256 checked, 1.5 s), `start` (world in 4.4 s on Java 25), `stop`
   (exit 143 after saving). `server.properties` came out with `server-ip=` empty, so ZeroTier works.

@@ -88,6 +88,8 @@ func writeProperties(inst instance.Instance) error {
 		"server-ip":   "",
 		"max-players": strconv.Itoa(inst.MaxPlayers),
 		"level-name":  inst.World.Name,
+		// Premium accounts only unless the player turned it off on purpose.
+		"online-mode": strconv.FormatBool(inst.Minecraft.OnlineMode),
 	}
 	if inst.World.Seed != "" {
 		values["level-seed"] = inst.World.Seed

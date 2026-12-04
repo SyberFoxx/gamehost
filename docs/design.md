@@ -236,6 +236,13 @@ version scheme changed since the driver was first planned:
 - Verified end to end on 2026-12-04 with Paper `26.3` on Java 25: the jar downloaded in 1.5 s and
   passed its sha256, the world generated in 4.4 s, and `stop` ended the process with exit 143 after
   the chunks were saved.
+- `create --game minecraft` is a question flow: build (Paper or Vanilla), version (the newest
+  releases the catalog lists; older ids need `--mc-version`), mods (explained as arriving with a
+  later loader), the EULA, and premium accounts. A flag that already answers a question skips it, and
+  a plan complete through flags asks nothing and touches no network. The answers live on the
+  instance: publisher, version, Java major, `eula` and `online_mode`.
+- `online-mode` is a managed property, written `true` unless the player chose to let cracked clients
+  in. The EULA is a separate thing and is never accepted on the player's behalf.
 
 ## 3. Architecture
 

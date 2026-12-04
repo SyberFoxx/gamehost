@@ -111,7 +111,7 @@ Run gamehost with no command on a terminal to open the interactive lobby.
 `
 
 // Run executes one command and returns its error.
-func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		// A person at a terminal gets the lobby; everything else gets the usage.
 		if wantsLobby(args, stdout, os.Stdin) {
@@ -123,7 +123,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 
 	switch args[0] {
 	case "create":
-		return runCreate(args[1:], stdout, stderr)
+		return runCreate(ctx, args[1:], stdin, stdout, stderr)
 	case "install", "update":
 		return runDownload(ctx, args[0], args[1:], stdout, stderr)
 	case "import-world":

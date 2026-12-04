@@ -1,0 +1,248 @@
+package app
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/syberfoxx/gamehost/internal/home"
+	"github.com/syberfoxx/gamehost/internal/minecraft"
+)
+
+// ErrNoInput reports an interactive question with nothing left to read.
+var ErrNoInput = errors.New("no input for an interactive question")
+
+// maxVersionChoices bounds the list a wizard prints; older ids stay reachable
+// through the flag.
+const maxVersionChoices = 15
+
+// versionSource lists the builds a wizard offers and the Java one needs.
+type versionSource interface {
+	List(ctx context.Context, publisher string) ([]minecraft.Version, error)
+	Java(ctx context.Context, publisher, version string) (int, error)
+}
+
+// wizard asks the questions a creation flow needs, one at a time.
+type wizard struct {
+	in  *bufio.Reader
+	out io.Writer
+	src versionSource
+}
+
+// newWizard reads answers from stdin and writes the questions to stdout.
+func newWizard(stdin io.Reader, stdout io.Writer, src versionSource) *wizard {
+	return &wizard{in: bufio.NewReader(stdin), out: stdout, src: src}
+}
+
+// minecraftPlan is what the wizard decided about a Minecraft server.
+type minecraftPlan struct {
+	Publisher  string
+	Version    string
+	Java       int
+	EULA       bool
+	OnlineMode bool
+	// OnlineModeSet tells the flow that a flag already chose the answer.
+	OnlineModeSet bool
+}
+
+// minecraft fills the gaps of a Minecraft plan, asking only what is missing.
+// A plan that is already complete asks nothing and touches no network.
+func (w *wizard) minecraft(ctx context.Context, plan minecraftPlan) (minecraftPlan, error) {
+	if plan.Publisher != "" && plan.Version != "" && plan.EULA && plan.OnlineModeSet {
+		return plan, nil
+	}
+
+	if plan.Publisher == "" {
+		choice, err := w.choose("server build", []string{"Paper (recommended)", "Vanilla"}, 0)
+		if err != nil {
+			return plan, err
+		}
+		plan.Publisher = []string{minecraft.PublisherPaper, minecraft.PublisherVanilla}[choice]
+	}
+
+	if plan.Version == "" {
+		version, err := w.pickVersion(ctx, plan.Publisher)
+		if err != nil {
+			return plan, err
+		}
+		plan.Version = version.ID
+	}
+
+	// The Java major only decides which runtime the launch picks. When the
+	// catalog cannot answer, the launch falls back to the java on PATH.
+	if java, err := w.src.Java(ctx, plan.Publisher, plan.Version); err == nil {
+		plan.Java = java
+	} else {
+		fmt.Fprintf(w.out, "  could not read the Java for %s: %v; the launch will use the java on PATH\n", plan.Version, err)
+	}
+
+	mods, err := w.confirm("add mods?", false)
+	if err != nil {
+		return plan, err
+	}
+	if mods {
+		fmt.Fprint(w.out, "  mods need Fabric or Forge, which come after this cut; this server starts without them\n")
+	}
+
+	if !plan.EULA {
+		fmt.Fprint(w.out, eulaNotice)
+		accepted, err := w.confirm("accept the Minecraft EULA", false)
+		if err != nil {
+			return plan, err
+		}
+		plan.EULA = accepted
+	}
+
+	if !plan.OnlineModeSet {
+		premium, err := w.confirm("premium accounts only? (no lets cracked clients in)", true)
+		if err != nil {
+			return plan, err
+		}
+		plan.OnlineMode = premium
+	}
+	return plan, nil
+}
+
+// pickVersion lists the releases of one publisher and asks which one to run.
+func (w *wizard) pickVersion(ctx context.Context, publisher string) (minecraft.Version, error) {
+	fmt.Fprintf(w.out, "  reading %s versions\n", publisher)
+	all, err := w.src.List(ctx, publisher)
+	if err != nil {
+		return minecraft.Version{}, fmt.Errorf("list %s versions (pass --mc-version to skip this): %w", publisher, err)
+	}
+
+	var releases []minecraft.Version
+	for _, version := range all {
+		if version.Channel == minecraft.ChannelRelease {
+			releases = append(releases, version)
+		}
+	}
+	if len(releases) == 0 {
+		return minecraft.Version{}, fmt.Errorf("%s publishes no release version", publisher)
+	}
+
+	shown := releases
+	if len(shown) > maxVersionChoices {
+		shown = shown[:maxVersionChoices]
+	}
+	labels := make([]string, len(shown))
+	for i, version := range shown {
+		labels[i] = version.ID
+	}
+	fmt.Fprintf(w.out, "  newest %d releases; older ones need --mc-version\n", len(shown))
+	index, err := w.choose("version", labels, 0)
+	if err != nil {
+		return minecraft.Version{}, err
+	}
+	return shown[index], nil
+}
+
+// choose prints numbered options and returns the chosen index.
+func (w *wizard) choose(question string, options []string, def int) (int, error) {
+	for i, option := range options {
+		marker := " "
+		if i == def {
+			marker = ">"
+		}
+		fmt.Fprintf(w.out, "  %s %d) %s\n", marker, i+1, option)
+	}
+	for {
+		answer, err := w.ask(question+" (1-"+strconv.Itoa(len(options))+")", strconv.Itoa(def+1))
+		if err != nil {
+			return 0, err
+		}
+		number, convErr := strconv.Atoi(answer)
+		if convErr == nil && number >= 1 && number <= len(options) {
+			return number - 1, nil
+		}
+		fmt.Fprintf(w.out, "  %q is not one of the options\n", answer)
+	}
+}
+
+// confirm asks a yes or no question and keeps asking until it gets one.
+func (w *wizard) confirm(question string, def bool) (bool, error) {
+	hint := "y/N"
+	if def {
+		hint = "Y/n"
+	}
+	for {
+		answer, err := w.ask(question+" ["+hint+"]", "")
+		if err != nil {
+			return false, err
+		}
+		switch strings.ToLower(answer) {
+		case "y", "yes", "s", "si", "sí":
+			return true, nil
+		case "n", "no":
+			return false, nil
+		case "":
+			return def, nil
+		}
+		fmt.Fprintf(w.out, "  answer y or n\n")
+	}
+}
+
+// ask prints a question and returns the trimmed answer, or the default.
+func (w *wizard) ask(question, def string) (string, error) {
+	fmt.Fprintf(w.out, "? %s", question)
+	if def != "" {
+		fmt.Fprintf(w.out, " [%s]", def)
+	}
+	fmt.Fprint(w.out, ": ")
+
+	line, err := w.in.ReadString('\n')
+	if err != nil && line == "" {
+		return "", fmt.Errorf("%w: %s", ErrNoInput, question)
+	}
+	answer := strings.TrimSpace(line)
+	if answer == "" {
+		answer = def
+	}
+	return answer, nil
+}
+
+// eulaNotice is the licence summary shown before the question.
+const eulaNotice = `  Mojang's EULA (https://aka.ms/MinecraftEULA) is a legal agreement between you
+  and Mojang. gamehost never accepts it for you, and a server without it will not start.
+`
+
+// catalogSource reads the real catalogs through the on-disk cache.
+type catalogSource struct{}
+
+// List returns the versions one publisher offers.
+func (catalogSource) List(ctx context.Context, publisher string) ([]minecraft.Version, error) {
+	catalog := cachedCatalog()
+	if publisher == minecraft.PublisherVanilla {
+		return catalog.Vanilla(ctx)
+	}
+	return catalog.Paper(ctx)
+}
+
+// Java returns the major version one build needs.
+func (catalogSource) Java(ctx context.Context, publisher, version string) (int, error) {
+	catalog := cachedCatalog()
+	artifact, err := catalog.Artifact(ctx, publisher, version)
+	if err != nil {
+		return 0, err
+	}
+	return artifact.Java, nil
+}
+
+// cachedCatalog is the catalog a command uses: disk cache, then network.
+func cachedCatalog() minecraft.Catalog {
+	dir, err := home.Dir()
+	if err != nil {
+		return minecraft.NewCatalog(minecraft.HTTPFetcher{})
+	}
+	return minecraft.NewCatalog(minecraft.Cached{
+		Next: minecraft.HTTPFetcher{},
+		Dir:  filepath.Join(dir, "cache", "minecraft"),
+		TTL:  6 * time.Hour,
+	})
+}

@@ -31,16 +31,23 @@ func (f fakeOpener) Open(context.Context, string) (io.ReadCloser, error) {
 // newInstance builds a Minecraft instance whose directories are temporary.
 func newInstance(t *testing.T, eula bool) instance.Instance {
 	t.Helper()
+	return newInstanceWith(t, eula, false)
+}
+
+// newInstanceWith builds an instance with the premium switch the test needs.
+func newInstanceWith(t *testing.T, eula, online bool) instance.Instance {
+	t.Helper()
 	root := t.TempDir()
 	inst, err := instance.New("java", instance.Options{
-		Game:               instance.GameMinecraft,
-		MaxPlayers:         20,
-		MinecraftPublisher: PublisherVanilla,
-		MinecraftVersion:   "26.3",
-		MinecraftJava:      25,
-		EULA:               eula,
-		InstallDir:         filepath.Join(root, "files"),
-		DataDir:            filepath.Join(root, "data"),
+		Game:                instance.GameMinecraft,
+		MaxPlayers:          20,
+		MinecraftPublisher:  PublisherVanilla,
+		MinecraftVersion:    "26.3",
+		MinecraftJava:       25,
+		MinecraftOnlineMode: online,
+		EULA:                eula,
+		InstallDir:          filepath.Join(root, "files"),
+		DataDir:             filepath.Join(root, "data"),
 	})
 	if err != nil {
 		t.Fatalf("instance.New() error = %v", err)
@@ -141,13 +148,30 @@ func TestPrepareWritesSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(body)
-	for _, want := range []string{"# my notes", "motd=hola", "max-players=20", "server-port=25565", "server-ip=", "level-name=world"} {
+	for _, want := range []string{"# my notes", "motd=hola", "max-players=20", "server-port=25565", "server-ip=", "level-name=world", "online-mode=false"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("server.properties missing %q:\n%s", want, got)
 		}
 	}
 	if strings.Contains(got, "max-players=5") {
 		t.Errorf("server.properties kept the stale limit:\n%s", got)
+	}
+}
+
+// covers premium accounts staying on when the player asked for them
+func TestPrepareKeepsOnlineMode(t *testing.T) {
+	t.Parallel()
+
+	inst := newInstanceWith(t, true, true)
+	if err := (Runner{}).Prepare(inst); err != nil {
+		t.Fatalf("Prepare() error = %v", err)
+	}
+	body, err := os.ReadFile(filepath.Join(inst.DataDir, PropertiesName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "online-mode=true") {
+		t.Errorf("server.properties:\n%s", body)
 	}
 }
 
