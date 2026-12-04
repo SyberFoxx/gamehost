@@ -52,6 +52,11 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 - **S8.** The three existing drivers keep byte-identical launch arguments and install behaviour.
 - **S9.** Tests never touch the network. Catalogs are read through an injectable fetcher with
   recorded fixtures.
+- **S11.** A folder of jars can be scanned: `fabric.mod.json` is read, the game version,
+  the loader and the Java are checked, and each mod is classified as client, server or both.
+  A mod whose metadata says nothing is reported as unverified, never as compatible.
+- **S12.** A client pack can be generated from the classified list, leaving server-only mods out.
+  The default is `.zip`; `.mrpack` is offered for launchers that import it.
 - **S10.** The server listens on every interface: `server-ip` stays empty, so the same instance
   answers on the LAN and on a ZeroTier address. Pinning a bind address would break the friends'
   setup the author already uses.
@@ -65,7 +70,10 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 | T3 | Vanilla/Paper install, EULA gate, `server.properties`, launch, world reset | S1, S6, S7 | inline | done |
 | T4 | CLI creation flow: version + mods questions | S3, S4 | inline | done |
 | T5 | TUI wizard with the catalog spinner and transitions | S4, S5 | inline | done |
-| T6 | Fabric loader | S1 | pending | pending |
+| T6a | Fabric install and launch, loader resolved from meta | S1 | inline | done |
+| T6b | Scan a folder of jars, read `fabric.mod.json`, report compatibility | S11 | pending | pending |
+| T6c | Client/server split: jar `environment` plus Modrinth by hash | S11 | pending | pending |
+| T6d | Client pack: `.zip` with `mods/` and `config/`, plus `.mrpack` | S12 | pending | pending |
 | T7 | Forge / NeoForge loaders | S1 | pending | pending |
 | T8 | Doctor: Java presence and the version each server needs | S1 | pending | pending |
 
@@ -75,6 +83,10 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
   modern TUI.
 - L2. Verified the catalogs before writing anything; found the Paper v2 sunset and the new year-based
   Mojang versions. Recorded in `docs/design.md`.
+- L8. T6a landed and was run for real: `--mc-publisher fabric` resolved loader `0.20.1` from
+  Fabric's meta, downloaded the 178 KB launcher jar (Fabric publishes no checksum for it), and the
+  server booted on Java 25 in 1.4 s, writing `.fabric/`, `libraries/` and `mods/` under the data
+  directory. Also fixed: saving settings dropped `online_mode`.
 - L7. T5 landed: the lobby's New instance form grew the build, version, EULA and premium rows. The
   version list is read when the form needs it and follows a change of game or build, with a spinner
   while it loads and the failure drawn in the row. The EULA row always shows and defaults to yes.

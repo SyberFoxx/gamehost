@@ -109,7 +109,7 @@ func lobbyCreate(settings tui.Settings) (tui.Detail, error) {
 	if opts.Game == instance.GameMinecraft && opts.MinecraftJava == 0 {
 		// The Java major only decides which runtime the launch picks; when the
 		// catalog cannot answer, the launch uses the java on PATH.
-		if java, err := (catalogSource{}).Java(context.Background(), opts.MinecraftPublisher, opts.MinecraftVersion); err == nil {
+		if java, err := (catalogSource{}).Java(context.Background(), opts.MinecraftVersion); err == nil {
 			opts.MinecraftJava = java
 		}
 	}

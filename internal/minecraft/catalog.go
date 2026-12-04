@@ -15,6 +15,7 @@ import (
 const (
 	PublisherVanilla = "vanilla"
 	PublisherPaper   = "paper"
+	PublisherFabric  = "fabric"
 )
 
 // Channels a version can belong to.
@@ -122,6 +123,12 @@ func (c Catalog) Paper(ctx context.Context) ([]Version, error) {
 	return out, nil
 }
 
+// Java returns the major version one game release needs, whichever publisher
+// ships a server for it.
+func (c Catalog) Java(ctx context.Context, version string) (int, error) {
+	return c.javaFor(ctx, version)
+}
+
 // Artifact returns the jar of one build by publisher name.
 func (c Catalog) Artifact(ctx context.Context, publisher, version string) (Artifact, error) {
 	switch publisher {
@@ -130,7 +137,7 @@ func (c Catalog) Artifact(ctx context.Context, publisher, version string) (Artif
 	case PublisherPaper:
 		return c.PaperServer(ctx, version)
 	default:
-		return Artifact{}, fmt.Errorf("publisher %q must be %s or %s", publisher, PublisherVanilla, PublisherPaper)
+		return Artifact{}, fmt.Errorf("publisher %q has no catalog artifact; fabric is built by the installer", publisher)
 	}
 }
 

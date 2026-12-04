@@ -194,10 +194,12 @@ func (b Backup) Retention() int {
 
 // MinecraftSettings is the server a Minecraft instance runs.
 type MinecraftSettings struct {
-	// Publisher is vanilla or paper.
+	// Publisher is vanilla, paper or fabric.
 	Publisher string `json:"publisher"`
 	// Version is the id the catalog listed, such as "26.3".
 	Version string `json:"version"`
+	// LoaderVersion is the Fabric loader a fabric build runs; empty otherwise.
+	LoaderVersion string `json:"loader_version,omitempty"`
 	// Java is the major the release needs; zero uses the java on PATH.
 	Java int `json:"java,omitempty"`
 	// EULA records that the player accepted Mojang's licence. The driver never
@@ -257,6 +259,7 @@ type Options struct {
 	MinecraftVersion    string
 	MinecraftJava       int
 	MinecraftOnlineMode bool
+	MinecraftLoader     string
 	EULA                bool
 	Memory              string
 	AutosaveMinutes     int
@@ -377,11 +380,12 @@ func New(name string, opts Options) (Instance, error) {
 	}
 	if game == GameMinecraft {
 		inst.Minecraft = &MinecraftSettings{
-			Publisher:  opts.MinecraftPublisher,
-			Version:    opts.MinecraftVersion,
-			Java:       opts.MinecraftJava,
-			EULA:       opts.EULA,
-			OnlineMode: opts.MinecraftOnlineMode,
+			Publisher:     opts.MinecraftPublisher,
+			Version:       opts.MinecraftVersion,
+			LoaderVersion: opts.MinecraftLoader,
+			Java:          opts.MinecraftJava,
+			EULA:          opts.EULA,
+			OnlineMode:    opts.MinecraftOnlineMode,
 		}
 	}
 	if err := inst.Validate(); err != nil {
@@ -596,10 +600,17 @@ func (i Instance) validateMinecraft() error {
 	}
 	switch i.Minecraft.Publisher {
 	case "vanilla", "paper":
+		if i.Minecraft.LoaderVersion != "" {
+			return fmt.Errorf("a %s build has no loader version, got %q: %w", i.Minecraft.Publisher, i.Minecraft.LoaderVersion, ErrInvalid)
+		}
+	case "fabric":
+		if !versionPattern.MatchString(i.Minecraft.LoaderVersion) {
+			return fmt.Errorf("fabric needs a loader version such as 0.20.1, got %q: %w", i.Minecraft.LoaderVersion, ErrInvalid)
+		}
 	case "":
 		return fmt.Errorf("pick a minecraft publisher: %w", ErrInvalid)
 	default:
-		return fmt.Errorf("minecraft publisher %q must be vanilla or paper: %w", i.Minecraft.Publisher, ErrInvalid)
+		return fmt.Errorf("minecraft publisher %q must be vanilla, paper or fabric: %w", i.Minecraft.Publisher, ErrInvalid)
 	}
 	if !versionPattern.MatchString(i.Minecraft.Version) {
 		return fmt.Errorf("minecraft version %q must be a published id such as 26.3: %w", i.Minecraft.Version, ErrInvalid)

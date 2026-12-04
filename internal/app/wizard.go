@@ -22,10 +22,12 @@ var ErrNoInput = errors.New("no input for an interactive question")
 // through the flag.
 const maxVersionChoices = 15
 
-// versionSource lists the builds a wizard offers and the Java one needs.
+// versionSource lists the builds a wizard offers, the Java one needs and the
+// Fabric loader a modded server runs.
 type versionSource interface {
 	List(ctx context.Context, publisher string) ([]minecraft.Version, error)
-	Java(ctx context.Context, publisher, version string) (int, error)
+	Java(ctx context.Context, version string) (int, error)
+	Loader(ctx context.Context, game string) (string, error)
 }
 
 // wizard asks the questions a creation flow needs, one at a time.
@@ -45,6 +47,7 @@ type minecraftPlan struct {
 	Publisher  string
 	Version    string
 	Java       int
+	Loader     string
 	EULA       bool
 	OnlineMode bool
 	// OnlineModeSet tells the flow that a flag already chose the answer.
@@ -54,16 +57,28 @@ type minecraftPlan struct {
 // minecraft fills the gaps of a Minecraft plan, asking only what is missing.
 // A plan that is already complete asks nothing and touches no network.
 func (w *wizard) minecraft(ctx context.Context, plan minecraftPlan) (minecraftPlan, error) {
-	if plan.Publisher != "" && plan.Version != "" && plan.EULA && plan.OnlineModeSet {
+	complete := plan.Publisher != "" && plan.Version != "" && plan.EULA && plan.OnlineModeSet &&
+		(plan.Publisher != minecraft.PublisherFabric || plan.Loader != "")
+	if complete {
 		return plan, nil
 	}
 
+	// Mods decide the loader before the build has a name: a modded server is
+	// Fabric, and asking twice would let the two answers disagree.
 	if plan.Publisher == "" {
-		choice, err := w.choose("server build", []string{"Paper (recommended)", "Vanilla"}, 0)
+		mods, err := w.confirm("add mods? (Fabric)", false)
 		if err != nil {
 			return plan, err
 		}
-		plan.Publisher = []string{minecraft.PublisherPaper, minecraft.PublisherVanilla}[choice]
+		if mods {
+			plan.Publisher = minecraft.PublisherFabric
+		} else {
+			choice, err := w.choose("server build", []string{"Paper (recommended)", "Vanilla"}, 0)
+			if err != nil {
+				return plan, err
+			}
+			plan.Publisher = []string{minecraft.PublisherPaper, minecraft.PublisherVanilla}[choice]
+		}
 	}
 
 	if plan.Version == "" {
@@ -74,20 +89,21 @@ func (w *wizard) minecraft(ctx context.Context, plan minecraftPlan) (minecraftPl
 		plan.Version = version.ID
 	}
 
+	if plan.Publisher == minecraft.PublisherFabric && plan.Loader == "" {
+		fmt.Fprintf(w.out, "  reading the Fabric loader for %s\n", plan.Version)
+		loader, err := w.src.Loader(ctx, plan.Version)
+		if err != nil {
+			return plan, fmt.Errorf("read the Fabric loader for %s: %w", plan.Version, err)
+		}
+		plan.Loader = loader
+	}
+
 	// The Java major only decides which runtime the launch picks. When the
 	// catalog cannot answer, the launch falls back to the java on PATH.
-	if java, err := w.src.Java(ctx, plan.Publisher, plan.Version); err == nil {
+	if java, err := w.src.Java(ctx, plan.Version); err == nil {
 		plan.Java = java
 	} else {
 		fmt.Fprintf(w.out, "  could not read the Java for %s: %v; the launch will use the java on PATH\n", plan.Version, err)
-	}
-
-	mods, err := w.confirm("add mods?", false)
-	if err != nil {
-		return plan, err
-	}
-	if mods {
-		fmt.Fprint(w.out, "  mods need Fabric or Forge, which come after this cut; this server starts without them\n")
 	}
 
 	if !plan.EULA {
@@ -115,6 +131,9 @@ func (w *wizard) minecraft(ctx context.Context, plan minecraftPlan) (minecraftPl
 func (w *wizard) pickVersion(ctx context.Context, publisher string) (minecraft.Version, error) {
 	fmt.Fprintf(w.out, "  reading %s versions\n", publisher)
 	all, err := w.src.List(ctx, publisher)
+	if publisher == minecraft.PublisherFabric {
+		all, err = w.src.List(ctx, minecraft.PublisherVanilla)
+	}
 	if err != nil {
 		return minecraft.Version{}, fmt.Errorf("list %s versions (pass --mc-version to skip this): %w", publisher, err)
 	}
@@ -217,23 +236,24 @@ const eulaNotice = `  Mojang's EULA (https://aka.ms/MinecraftEULA) is a legal ag
 // catalogSource reads the real catalogs through the on-disk cache.
 type catalogSource struct{}
 
-// List returns the versions one publisher offers.
+// List returns the versions one publisher offers. A Fabric server runs a
+// Vanilla release, so it lists the Vanilla versions.
 func (catalogSource) List(ctx context.Context, publisher string) ([]minecraft.Version, error) {
 	catalog := cachedCatalog()
-	if publisher == minecraft.PublisherVanilla {
-		return catalog.Vanilla(ctx)
+	if publisher == minecraft.PublisherPaper {
+		return catalog.Paper(ctx)
 	}
-	return catalog.Paper(ctx)
+	return catalog.Vanilla(ctx)
 }
 
-// Java returns the major version one build needs.
-func (catalogSource) Java(ctx context.Context, publisher, version string) (int, error) {
-	catalog := cachedCatalog()
-	artifact, err := catalog.Artifact(ctx, publisher, version)
-	if err != nil {
-		return 0, err
-	}
-	return artifact.Java, nil
+// Java returns the major version one release needs.
+func (catalogSource) Java(ctx context.Context, version string) (int, error) {
+	return cachedCatalog().Java(ctx, version)
+}
+
+// Loader returns the newest stable Fabric loader of one game release.
+func (catalogSource) Loader(ctx context.Context, game string) (string, error) {
+	return cachedCatalog().StableLoader(ctx, game)
 }
 
 // cachedCatalog is the catalog a command uses: disk cache, then network.

@@ -62,7 +62,15 @@ func (i Installer) Install(ctx context.Context, inst instance.Instance, out io.W
 		return fmt.Errorf("create install directory: %w", err)
 	}
 
-	fmt.Fprintf(out, "minecraft: downloading %s %s (%s)\n", build.Publisher, build.Version, humanBytes(artifact.Size))
+	size := "size unknown"
+	if artifact.Size > 0 {
+		size = humanBytes(artifact.Size)
+	}
+	label := build.Publisher
+	if build.LoaderVersion != "" {
+		label += " " + build.LoaderVersion
+	}
+	fmt.Fprintf(out, "minecraft: downloading %s %s (%s)\n", label, build.Version, size)
 	if err := i.download(ctx, artifact, i.ServerPath(inst.InstallDir)); err != nil {
 		return err
 	}
@@ -77,6 +85,12 @@ func (i Installer) artifact(ctx context.Context, build instance.MinecraftSetting
 		return i.Catalog.VanillaServer(ctx, build.Version)
 	case PublisherPaper:
 		return i.Catalog.PaperServer(ctx, build.Version)
+	case PublisherFabric:
+		installer, err := i.Catalog.Installer(ctx)
+		if err != nil {
+			return Artifact{}, err
+		}
+		return i.Catalog.FabricServer(ctx, build.Version, build.LoaderVersion, installer)
 	default:
 		return Artifact{}, fmt.Errorf("publisher %q: %w", build.Publisher, instance.ErrInvalid)
 	}
@@ -124,9 +138,13 @@ func (i Installer) download(ctx context.Context, artifact Artifact, target strin
 	return nil
 }
 
-// verify compares the hash the publisher signed with the one that arrived.
+// verify compares the hash the publisher signed with the one that arrived. A
+// publisher that signs nothing is trusted through TLS only, and the install
+// says so; every other download must match.
 func verify(artifact Artifact, sha1Sum, sha256Sum []byte) error {
 	switch {
+	case artifact.SHA1 == "" && artifact.SHA256 == "":
+		return nil
 	case artifact.SHA256 != "":
 		if got := hex.EncodeToString(sha256Sum); got != artifact.SHA256 {
 			return fmt.Errorf("%w: sha256 %s, want %s", ErrHash, got, artifact.SHA256)

@@ -33,7 +33,7 @@ func runCreate(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	clusterToken := fs.String("cluster-token", "", "Klei cluster token (dontstarvetogether online only)")
 	offline := fs.Bool("offline", false, "LAN-only cluster without a Klei token (dontstarvetogether only)")
 	caves := fs.Bool("caves", false, "run the Caves shard next to the Master (dontstarvetogether only)")
-	mcPublisher := fs.String("mc-publisher", "", "minecraft server build: vanilla or paper, asked when empty")
+	mcPublisher := fs.String("mc-publisher", "", "minecraft server build: vanilla, paper or fabric, asked when empty")
 	mcVersion := fs.String("mc-version", "", "minecraft version id such as 26.3 (minecraft only, required)")
 	eula := fs.Bool("eula", false, "accept Mojang's EULA (minecraft only); the server will not start without it")
 	onlineMode := fs.Bool("online-mode", true, "require premium accounts (minecraft only); false lets cracked clients in")
@@ -117,6 +117,7 @@ func runCreate(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		}
 		opts.MinecraftPublisher = plan.Publisher
 		opts.MinecraftVersion = plan.Version
+		opts.MinecraftLoader = plan.Loader
 		opts.MinecraftJava = plan.Java
 		opts.EULA = plan.EULA
 		opts.MinecraftOnlineMode = plan.OnlineMode
@@ -242,8 +243,10 @@ func withMinecraft(opts instance.Options, inst instance.Instance) instance.Optio
 	if inst.Minecraft != nil {
 		opts.MinecraftPublisher = inst.Minecraft.Publisher
 		opts.MinecraftVersion = inst.Minecraft.Version
+		opts.MinecraftLoader = inst.Minecraft.LoaderVersion
 		opts.MinecraftJava = inst.Minecraft.Java
 		opts.EULA = inst.Minecraft.EULA
+		opts.MinecraftOnlineMode = inst.Minecraft.OnlineMode
 	}
 	return opts
 }

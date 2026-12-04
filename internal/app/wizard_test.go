@@ -17,6 +17,7 @@ import (
 type fakeSource struct {
 	publishers []string
 	java       int
+	loader     string
 	err        error
 }
 
@@ -32,8 +33,15 @@ func (f *fakeSource) List(_ context.Context, publisher string) ([]minecraft.Vers
 	}, nil
 }
 
-func (f *fakeSource) Java(context.Context, string, string) (int, error) {
+func (f *fakeSource) Java(context.Context, string) (int, error) {
 	return f.java, f.err
+}
+
+func (f *fakeSource) Loader(context.Context, string) (string, error) {
+	if f.loader == "" {
+		return "0.20.1", f.err
+	}
+	return f.loader, f.err
 }
 
 // runWizard drives one flow with scripted answers.
@@ -53,8 +61,8 @@ func TestWizardFullFlow(t *testing.T) {
 	t.Parallel()
 
 	src := &fakeSource{java: 25}
-	// build Paper, version 1 (26.3), mods no, EULA yes, premium no
-	plan, out := runWizard(t, src, minecraftPlan{OnlineMode: true}, "1\n1\nn\ny\nn\n")
+	// mods no, build Paper, version 1 (26.3), EULA yes, premium no
+	plan, out := runWizard(t, src, minecraftPlan{OnlineMode: true}, "n\n1\n1\ny\nn\n")
 
 	if plan.Publisher != minecraft.PublisherPaper {
 		t.Errorf("publisher = %q, want paper", plan.Publisher)
@@ -97,7 +105,7 @@ func TestWizardDefaults(t *testing.T) {
 func TestWizardEULAStillAskable(t *testing.T) {
 	t.Parallel()
 
-	plan, out := runWizard(t, &fakeSource{java: 25}, minecraftPlan{OnlineMode: true}, "\n\nn\nn\n\n")
+	plan, out := runWizard(t, &fakeSource{java: 25}, minecraftPlan{OnlineMode: true}, "n\n1\n1\nn\nn\n")
 	if plan.EULA {
 		t.Error("a no answer accepted the licence")
 	}
@@ -106,13 +114,20 @@ func TestWizardEULAStillAskable(t *testing.T) {
 	}
 }
 
-// covers mods being explained instead of silently ignored
-func TestWizardModsNotice(t *testing.T) {
+// covers mods choosing Fabric with a loader, and skipping the build question
+func TestWizardModsChooseFabric(t *testing.T) {
 	t.Parallel()
 
-	_, out := runWizard(t, &fakeSource{java: 25}, minecraftPlan{OnlineMode: true}, "\n\ny\nn\nn\n")
-	if !strings.Contains(out, "Fabric or Forge") {
-		t.Errorf("the mods answer was not explained:\n%s", out)
+	// mods yes, version 1, EULA yes, premium yes
+	plan, _ := runWizard(t, &fakeSource{java: 21, loader: "0.20.1"}, minecraftPlan{}, "y\n1\ny\ny\n")
+	if plan.Publisher != minecraft.PublisherFabric {
+		t.Fatalf("publisher = %q, want fabric", plan.Publisher)
+	}
+	if plan.Loader != "0.20.1" {
+		t.Fatalf("loader = %q, want the stable loader", plan.Loader)
+	}
+	if plan.Version != "26.3" {
+		t.Fatalf("version = %q, want a vanilla release Fabric can load", plan.Version)
 	}
 }
 
@@ -142,7 +157,8 @@ func TestWizardCatalogFailure(t *testing.T) {
 	t.Parallel()
 
 	var out bytes.Buffer
-	_, err := newWizard(strings.NewReader("1\n"), &out, &fakeSource{err: errors.New("offline")}).
+	// mods no, build paper, then the catalog fails
+	_, err := newWizard(strings.NewReader("n\n1\n"), &out, &fakeSource{err: errors.New("offline")}).
 		minecraft(context.Background(), minecraftPlan{})
 	if err == nil {
 		t.Fatal("minecraft() error = nil, want a catalog error")

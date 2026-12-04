@@ -241,6 +241,12 @@ version scheme changed since the driver was first planned:
   later loader), the EULA, and premium accounts. A flag that already answers a question skips it, and
   a plan complete through flags asks nothing and touches no network. The answers live on the
   instance: publisher, version, Java major, `eula` and `online_mode`.
+- Fabric is a third publisher: `--mc-publisher fabric` resolves the newest stable loader for the
+  chosen game version from `https://meta.fabricmc.net/v2/versions/loader/{game}`, takes the newest
+  installer from `/v2/versions/installer`, and downloads `/server/jar` as `files/server.jar`. That jar
+  is a 178 KB launcher: on its first run it puts the Vanilla server, the loader and the libraries
+  under `data/.fabric/` and `data/libraries/`, so the layout and the backup already cover them.
+  Fabric publishes no checksum for that endpoint; the install says so instead of pretending to verify.
 - `online-mode` is a managed property, written `true` unless the player chose to let cracked clients
   in. The EULA is a separate thing: it is always shown, its default answer is yes because a server
   cannot start without it, and it is never accepted without the player seeing it.
