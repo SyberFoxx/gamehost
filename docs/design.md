@@ -259,9 +259,12 @@ version scheme changed since the driver was first planned:
   jars, and a readme in Spanish, because the reader is a friend and not a developer. The `.mrpack`
   holds `modrinth.index.json` with each Modrinth download, hash and side, plus `overrides/mods/` for
   a jar no index knows, so a friend's launcher installs Minecraft and Fabric itself.
-- The lobby reaches the same mods work: the create form offers Fabric, `Mods folder` reads a folder
-  and shows the report, and `Pack mods` asks the format and the side. A form submit may now push a
-  screen, so a read-only report opens on top of the form the player used and esc returns to it.
+- The lobby reaches the same mods work, with nothing left to the command line: the create form
+  offers Fabric, `Mods folder` takes the folder, the game, the loader, the Java major, the side
+  filter and the online switch, and `Pack mods` asks the format, the side and the online switch. A
+  form submit may push a screen, so the scan report and the pack review open on top of the form the
+  player used and esc returns to it. The review names how many mods have no side, `u` decides, and
+  only `enter` writes; it then reports the mods carried, the jars embedded and the ones left out.
 - `online-mode` is a managed property, written `true` unless the player chose to let cracked clients
   in. The EULA is a separate thing: it is always shown, its default answer is yes because a server
   cannot start without it, and it is never accepted without the player seeing it.

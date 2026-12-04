@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -507,27 +508,35 @@ func minecraftOnlineMode(inst instance.Instance) string {
 }
 
 // lobbyScanFolder reads a folder of mods for the lobby.
-func lobbyScanFolder(folder, game, loader string) (tui.FolderReport, error) {
-	mods, err := minecraft.ScanDir(folder)
+func lobbyScanFolder(settings tui.ScanSettings) (tui.FolderReport, error) {
+	mods, err := minecraft.ScanDir(settings.Folder)
 	if err != nil {
 		return tui.FolderReport{}, err
 	}
 
-	note := ""
-	if _, err := minecraft.Identify(context.Background(), mods, minecraft.NewModrinth()); err != nil {
-		note = "Modrinth was not reachable; the sides come from the jars"
+	footer := "sides come from the jars"
+	if !settings.Offline {
+		matched, err := minecraft.Identify(context.Background(), mods, minecraft.NewModrinth())
+		if err != nil {
+			footer = "Modrinth was not reachable, so the sides come from the jars"
+		} else {
+			footer = fmt.Sprintf("checked %d of %d jars against Modrinth", matched, len(mods))
+		}
 	}
 
-	target := minecraft.Target{Game: game, Loader: loader}
+	target := minecraft.Target{Game: settings.Game, Loader: settings.Loader, Java: settings.Java}
 	rows := make([][2]string, 0, len(mods))
-	blocked := 0
+	report := tui.FolderReport{Total: len(mods)}
 	for _, mod := range mods {
 		side, _ := mod.Sides()
+		if side == minecraft.SideUnknown {
+			report.Unknown++
+		}
 		status := "ok"
 		if target.Game != "" {
 			for _, issue := range mod.Check(target) {
 				if issue.Fatal {
-					blocked++
+					report.Blocked++
 					status = issue.Text
 					break
 				}
@@ -536,48 +545,83 @@ func lobbyScanFolder(folder, game, loader string) (tui.FolderReport, error) {
 		if mod.Problem != "" && status == "ok" {
 			status = mod.Problem
 		}
-		rows = append(rows, [2]string{mod.Name, side + " · " + status})
+		rows = append(rows, [2]string{mod.Name + " " + mod.Version,
+			fmt.Sprintf("%s · %s · %s · %s", mod.ID, side, mod.Source(), status)})
 	}
 
+	report.Rows = rows
+	report.Notes = modNotes(mods)
 	if target.Game != "" {
-		if blocked > 0 {
-			note = fmt.Sprintf("checked against Minecraft %s: %d of %d mods cannot run. %s",
-				target.Game, blocked, len(mods), note)
+		if report.Blocked > 0 {
+			footer = fmt.Sprintf("checked against Minecraft %s: %d of %d mods cannot run. %s",
+				target.Game, report.Blocked, len(mods), footer)
 		} else {
-			note = fmt.Sprintf("checked against Minecraft %s: no blockers in %d mods. %s",
-				target.Game, len(mods), note)
+			footer = fmt.Sprintf("checked against Minecraft %s: no blockers in %d mods. %s",
+				target.Game, len(mods), footer)
 		}
 	}
-	return tui.FolderReport{Rows: rows, Footer: strings.TrimSpace(note)}, nil
+	report.Footer = strings.TrimSpace(footer)
+	return report, nil
 }
 
-// lobbyPackFolder writes a pack from the lobby.
-func lobbyPackFolder(settings tui.PackSettings) (string, error) {
+// modNotes renders the sections the command prints after the mod rows.
+func modNotes(mods []minecraft.Mod) []string {
+	var notes []string
+	if missing := minecraft.Missing(mods); len(missing) > 0 {
+		notes = append(notes, "MISSING DEPENDENCIES")
+		ids := make([]string, 0, len(missing))
+		for id := range missing {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			notes = append(notes, "  "+id+" needs "+strings.Join(missing[id], ", "))
+		}
+	}
+	if duplicates := minecraft.Duplicates(mods); len(duplicates) > 0 {
+		notes = append(notes, "INSTALLED TWICE")
+		ids := make([]string, 0, len(duplicates))
+		for id := range duplicates {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			notes = append(notes, "  "+id+": "+strings.Join(duplicates[id], ", "))
+		}
+	}
+	return notes
+}
+
+// lobbyWritePack writes a pack from the lobby.
+func lobbyWritePack(settings tui.PackSettings, keepUnknown bool) (tui.PackOutcome, error) {
 	mods, err := minecraft.ScanDir(settings.Folder)
 	if err != nil {
-		return "", err
+		return tui.PackOutcome{}, err
 	}
 	if _, err := minecraft.Identify(context.Background(), mods, minecraft.NewModrinth()); err != nil {
 		// The pack still works: every jar travels inside it.
 		_ = err
 	}
 
-	selected := minecraft.SelectMods(mods, settings.Include, false)
+	selected := minecraft.SelectMods(mods, settings.Include, keepUnknown)
 	result, err := minecraft.BuildPack(minecraft.PackRequest{
-		Name:    settings.Name,
-		Game:    settings.Game,
-		Loader:  settings.Loader,
-		Format:  settings.Format,
-		Include: settings.Include,
-		Folder:  settings.Folder,
-		OutDir:  settings.Out,
-		Mods:    mods,
+		Name:        settings.Name,
+		Game:        settings.Game,
+		Loader:      settings.Loader,
+		Format:      settings.Format,
+		Include:     settings.Include,
+		KeepUnknown: keepUnknown,
+		Folder:      settings.Folder,
+		OutDir:      settings.Out,
+		Mods:        mods,
 	})
 	if err != nil {
-		return "", err
+		return tui.PackOutcome{}, err
 	}
-	if skipped := len(mods) - len(selected); skipped > 0 {
-		return fmt.Sprintf("%s (%d mods, %d left out)", result.Path, result.Mods, skipped), nil
-	}
-	return fmt.Sprintf("%s (%d mods)", result.Path, result.Mods), nil
+	return tui.PackOutcome{
+		Path:     result.Path,
+		Mods:     result.Mods,
+		Embedded: result.Embedded,
+		LeftOut:  len(mods) - len(selected),
+	}, nil
 }

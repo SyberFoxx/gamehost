@@ -63,8 +63,8 @@ func lobbyBackend() tui.Backend {
 			Configure:   lobbyConfigure,
 		},
 		Folder: tui.FolderBackend{
-			Scan: lobbyScanFolder,
-			Pack: lobbyPackFolder,
+			Scan:  lobbyScanFolder,
+			Write: lobbyWritePack,
 		},
 		Logs: tui.LogBackend{
 			Follow: lobbyFollow,
