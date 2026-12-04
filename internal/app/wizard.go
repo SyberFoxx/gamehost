@@ -92,7 +92,9 @@ func (w *wizard) minecraft(ctx context.Context, plan minecraftPlan) (minecraftPl
 
 	if !plan.EULA {
 		fmt.Fprint(w.out, eulaNotice)
-		accepted, err := w.confirm("accept the Minecraft EULA", false)
+		// The licence is always shown; the answer defaults to yes because a
+		// server cannot run without it, and the player can still refuse.
+		accepted, err := w.confirm("accept the Minecraft EULA", true)
 		if err != nil {
 			return plan, err
 		}

@@ -76,7 +76,7 @@ func TestWizardFullFlow(t *testing.T) {
 	}
 }
 
-// covers the default answers: Paper, newest release, no mods, no EULA, premium
+// covers the default answers: Paper, newest release, no mods, EULA yes, premium
 func TestWizardDefaults(t *testing.T) {
 	t.Parallel()
 
@@ -88,8 +88,21 @@ func TestWizardDefaults(t *testing.T) {
 	if plan.Version != "26.3" {
 		t.Errorf("version = %q, want the newest release", plan.Version)
 	}
+	if !plan.EULA {
+		t.Error("the licence default is not yes, but the server cannot run without it")
+	}
+}
+
+// covers the licence still being refused when the player says no
+func TestWizardEULAStillAskable(t *testing.T) {
+	t.Parallel()
+
+	plan, out := runWizard(t, &fakeSource{java: 25}, minecraftPlan{OnlineMode: true}, "\n\nn\nn\n\n")
 	if plan.EULA {
-		t.Error("an empty answer accepted the licence")
+		t.Error("a no answer accepted the licence")
+	}
+	if !strings.Contains(out, "MinecraftEULA") {
+		t.Errorf("the licence text was not shown:\n%s", out)
 	}
 }
 

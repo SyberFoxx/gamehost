@@ -380,3 +380,40 @@ func TestProjectZomboidMemorySettings(t *testing.T) {
 		}
 	}
 }
+
+// covers the minecraft half of the wizard reaching the instance options
+func TestMinecraftCreateOptions(t *testing.T) {
+	t.Parallel()
+
+	opts, err := createOptions(tui.Settings{
+		Game:               "minecraft",
+		Name:               "bloques",
+		MinecraftPublisher: "paper",
+		MinecraftVersion:   "26.3",
+		EULA:               "yes",
+		OnlineMode:         "no",
+		MaxPlayers:         "20",
+		Memory:             "4g",
+	})
+	if err != nil {
+		t.Fatalf("createOptions() error = %v", err)
+	}
+	if opts.MinecraftPublisher != "paper" || opts.MinecraftVersion != "26.3" {
+		t.Errorf("build = %s %s", opts.MinecraftPublisher, opts.MinecraftVersion)
+	}
+	if !opts.EULA || opts.MinecraftOnlineMode {
+		t.Errorf("eula = %v, online = %v", opts.EULA, opts.MinecraftOnlineMode)
+	}
+	if opts.Memory != "4g" {
+		t.Errorf("memory = %q", opts.Memory)
+	}
+}
+
+// covers a minecraft create without a version being refused before any write
+func TestMinecraftCreateNeedsVersion(t *testing.T) {
+	t.Parallel()
+
+	if _, err := createOptions(tui.Settings{Game: "minecraft", Name: "bloques"}); err == nil {
+		t.Fatal("createOptions() accepted a minecraft instance without a version")
+	}
+}

@@ -74,6 +74,12 @@ type Settings struct {
 	Caves           string
 	BackupEvery     string
 	BackupKeep      string
+	// Minecraft build, licence and premium switch. The TUI stores them as the
+	// same yes/no strings the form sends.
+	MinecraftPublisher string
+	MinecraftVersion   string
+	EULA               string
+	OnlineMode         string
 }
 
 // Archive is one backup file of an instance.
@@ -205,9 +211,12 @@ type ServiceBackend struct {
 
 // EnvBackend reports the environment and the supported games.
 type EnvBackend struct {
-	Doctor  func() (Report, error)
-	Games   func() []GameChoice
-	Version func() string
+	Doctor func() (Report, error)
+	Games  func() []GameChoice
+	// Versions lists the release ids one Minecraft build offers, newest first.
+	// It is optional: without it the wizard says the catalog is unavailable.
+	Versions func(publisher string) ([]string, error)
+	Version  func() string
 }
 
 // PanelBackend runs the HTTP panel while the lobby is open.

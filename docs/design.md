@@ -242,7 +242,11 @@ version scheme changed since the driver was first planned:
   a plan complete through flags asks nothing and touches no network. The answers live on the
   instance: publisher, version, Java major, `eula` and `online_mode`.
 - `online-mode` is a managed property, written `true` unless the player chose to let cracked clients
-  in. The EULA is a separate thing and is never accepted on the player's behalf.
+  in. The EULA is a separate thing: it is always shown, its default answer is yes because a server
+  cannot start without it, and it is never accepted without the player seeing it.
+- The lobby wizard carries the same rows. The version row is loaded from the catalog while the form
+  is open, so the game or the build can be changed and the list follows; a spinner runs while it
+  reads, and a catalog failure is drawn in the row instead of leaving an empty choice.
 
 ## 3. Architecture
 

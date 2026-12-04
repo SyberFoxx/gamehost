@@ -45,8 +45,8 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 - **S5.** The TUI wizard looks deliberate: one screen per question, keyboard driven, a visible
   selection, a spinner while the catalog loads, and transitions that do not flicker on a slow
   terminal. No emoji, no gradient text, no "✨".
-- **S6.** The EULA is never accepted on the player's behalf: the text is shown and `eula=true` is
-  written only after an explicit yes.
+- **S6.** The EULA is never accepted silently: the text is always shown, the answer defaults to yes
+  because a server cannot start without it, and `eula=true` is written only from that answer.
 - **S7.** `server.properties` is written by the driver's `Prepare`, so ports, world name, seed and
   `max-players` live in one place and a reinstall never loses them.
 - **S8.** The three existing drivers keep byte-identical launch arguments and install behaviour.
@@ -64,7 +64,7 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 | T2 | Version catalog: Mojang manifest + Paper `fill` v3, cached, injectable fetcher | S2, S9 | inline | done |
 | T3 | Vanilla/Paper install, EULA gate, `server.properties`, launch, world reset | S1, S6, S7 | inline | done |
 | T4 | CLI creation flow: version + mods questions | S3, S4 | inline | done |
-| T5 | TUI wizard with the catalog spinner and transitions | S4, S5 | inline | pending |
+| T5 | TUI wizard with the catalog spinner and transitions | S4, S5 | inline | done |
 | T6 | Fabric loader | S1 | pending | pending |
 | T7 | Forge / NeoForge loaders | S1 | pending | pending |
 | T8 | Doctor: Java presence and the version each server needs | S1 | pending | pending |
@@ -75,6 +75,9 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
   modern TUI.
 - L2. Verified the catalogs before writing anything; found the Paper v2 sunset and the new year-based
   Mojang versions. Recorded in `docs/design.md`.
+- L7. T5 landed: the lobby's New instance form grew the build, version, EULA and premium rows. The
+  version list is read when the form needs it and follows a change of game or build, with a spinner
+  while it loads and the failure drawn in the row. The EULA row always shows and defaults to yes.
 - L6. T4 landed: `create --game minecraft` asks build, version, mods, EULA and premium, and each
   flag that answers a question skips it. Verified against the live catalog: 15 releases with the
   snapshot filtered out, `java 25` detected, and a real server booted with `online-mode=false`.

@@ -23,6 +23,7 @@ const (
 	gameCoreKeeper         = "corekeeper"
 	gameProjectZomboid     = "projectzomboid"
 	gameDontStarveTogether = "dontstarvetogether"
+	gameMinecraft          = "minecraft"
 )
 
 // instanceModeNormal is the default world mode.
@@ -132,6 +133,27 @@ func whenOnlineCluster(values map[string]string) bool {
 	return values["game"] == gameDontStarveTogether && values["network"] != instanceNetworkOffline
 }
 
+// minecraftBuildChoices are the two servers a Minecraft instance can run.
+var minecraftBuildChoices = []choice{
+	{"paper", "Paper (plugins, better performance)"},
+	{"vanilla", "Vanilla (Mojang's own server)"},
+}
+
+// eulaChoices keep the licence a visible answer instead of a hidden default.
+var eulaChoices = []choice{
+	{"yes", "yes, I accept Mojang's EULA"},
+	{"no", "no, not yet"},
+}
+
+// onlineModeChoices decide who may join: only paid accounts, or anyone.
+var onlineModeChoices = []choice{
+	{"yes", "yes, premium accounts only"},
+	{"no", "no, anyone may join with any name"},
+}
+
+// versionSpinner is the animation shown while the catalog is read.
+var versionSpinner = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
 // networkChoices are the two ways a Don't Starve Together cluster can listen.
 var networkChoices = []choice{
 	{"online", "online (Klei account, needs a token)"},
@@ -159,6 +181,24 @@ type formDoneMsg struct {
 	err  error
 }
 
+// versionField loads the version row of the Minecraft half of the wizard.
+type versionField struct {
+	key       string
+	load      func(publisher string) ([]string, error)
+	publisher string
+	loading   bool
+	loaded    bool
+	frame     int
+	err       string
+}
+
+// versionsMsg carries the release ids of one build.
+type versionsMsg struct {
+	publisher string
+	ids       []string
+	err       error
+}
+
 // form is a generic screen that edits fields and submits their values.
 type form struct {
 	ctx    context.Context
@@ -169,13 +209,16 @@ type form struct {
 	err    string
 	busy   bool
 
+	// versions loads the Minecraft version row when the wizard needs it.
+	versions *versionField
+
 	submit func(values map[string]string) (string, error)
 }
 
-// Init focuses the first editable field.
+// Init focuses the first editable field and starts reading the catalog.
 func (f *form) Init() tea.Cmd {
 	f.cursor = f.firstSelectable()
-	return f.focus()
+	return tea.Batch(f.focus(), f.loadVersions())
 }
 
 // Update edits fields and handles the submit result.
@@ -189,8 +232,28 @@ func (f *form) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 		return f, tea.Batch(pop(), report("%s", msg.note))
 
+	case versionsMsg:
+		f.versions.loading = false
+		if msg.err != nil {
+			f.versions.err = msg.err.Error()
+			return f, nil
+		}
+		f.versions.err = ""
+		f.versions.loaded = true
+		f.versions.publisher = msg.publisher
+		f.setChoices(f.versions.key, msg.ids)
+		return f, nil
+
+	case tickMsg:
+		if f.versions == nil || !f.versions.loading {
+			return f, nil
+		}
+		f.versions.frame++
+		return f, tick()
+
 	case tea.KeyPressMsg:
-		return f, f.key(msg)
+		// A key may change the game or the build, and with it the list.
+		return f, tea.Batch(f.key(msg), f.loadVersions())
 
 	case tea.PasteMsg:
 		if f.cursorField().kind == kindText && f.cursorField().input.Focused() {
@@ -343,6 +406,73 @@ func (f *form) reclamp() {
 	f.cursor = f.firstSelectable()
 }
 
+// wantVersions reports the publisher whose list the version row needs now.
+func (f *form) wantVersions() (string, bool) {
+	if f.versions == nil || f.versions.load == nil {
+		return "", false
+	}
+	values := f.values()
+	if values["game"] != gameMinecraft {
+		return "", false
+	}
+	publisher := values["mc-publisher"]
+	if publisher == "" || f.versions.loading {
+		return "", false
+	}
+	if f.versions.loaded && f.versions.publisher == publisher {
+		return "", false
+	}
+	return publisher, true
+}
+
+// loadVersions starts reading the catalog when the row needs a fresh list.
+func (f *form) loadVersions() tea.Cmd {
+	publisher, ok := f.wantVersions()
+	if !ok {
+		return nil
+	}
+	f.versions.loading = true
+	f.versions.err = ""
+	load := f.versions.load
+	return func() tea.Msg {
+		ids, err := load(publisher)
+		return versionsMsg{publisher: publisher, ids: ids, err: err}
+	}
+}
+
+// setChoices replaces the options of one row and keeps the cursor valid.
+func (f *form) setChoices(key string, values []string) {
+	for i := range f.fields {
+		if f.fields[i].key != key {
+			continue
+		}
+		choices := make([]choice, 0, len(values))
+		for _, value := range values {
+			choices = append(choices, choice{value: value, label: value})
+		}
+		f.fields[i].choices = choices
+		f.fields[i].current = 0
+	}
+}
+
+// versionLine is the animated text shown while the catalog is read.
+func (f *form) versionLine(field formField) (string, bool) {
+	if f.versions == nil || field.key != f.versions.key {
+		return "", false
+	}
+	if f.versions.err != "" {
+		return errorStyle.Render(f.versions.err), true
+	}
+	if f.versions.loading {
+		frame := versionSpinner[f.versions.frame%len(versionSpinner)]
+		return dimStyle.Render(frame + " reading versions…"), true
+	}
+	if len(field.choices) == 0 {
+		return dimStyle.Render("(no catalog)"), true
+	}
+	return "", false
+}
+
 // apply validates nothing itself: the adapter owns the rules and the messages.
 func (f *form) apply() tea.Cmd {
 	if f.busy {
@@ -420,6 +550,9 @@ func (f *form) fieldView(field formField, _ int) string {
 	case kindText:
 		return field.input.View()
 	case kindChoice:
+		if line, ok := f.versionLine(field); ok {
+			return line
+		}
 		if len(field.choices) == 0 {
 			return dimStyle.Render("(none)")
 		}
@@ -454,24 +587,28 @@ func (f *form) editingText() bool { return true }
 // settingsFrom reads the shared form values into the adapter settings type.
 func settingsFrom(values map[string]string) Settings {
 	return Settings{
-		Game:            values["game"],
-		Name:            values["name"],
-		WorldName:       values["world"],
-		Seed:            values["seed"],
-		Mode:            values["mode"],
-		MaxPlayers:      values["players"],
-		Port:            values["port"],
-		UDPPort:         values["udp"],
-		Password:        values["password"],
-		AdminPassword:   values["admin-password"],
-		Memory:          values["memory"],
-		AutosaveMinutes: values["autosave"],
-		GameID:          values["game-id"],
-		Network:         values["network"],
-		ClusterToken:    values["cluster-token"],
-		Caves:           values["caves"],
-		BackupEvery:     values["backup-every"],
-		BackupKeep:      values["backup-keep"],
+		Game:               values["game"],
+		Name:               values["name"],
+		WorldName:          values["world"],
+		Seed:               values["seed"],
+		Mode:               values["mode"],
+		MaxPlayers:         values["players"],
+		Port:               values["port"],
+		UDPPort:            values["udp"],
+		Password:           values["password"],
+		AdminPassword:      values["admin-password"],
+		Memory:             values["memory"],
+		AutosaveMinutes:    values["autosave"],
+		GameID:             values["game-id"],
+		Network:            values["network"],
+		ClusterToken:       values["cluster-token"],
+		Caves:              values["caves"],
+		MinecraftPublisher: values["mc-publisher"],
+		MinecraftVersion:   values["mc-version"],
+		EULA:               values["eula"],
+		OnlineMode:         values["online-mode"],
+		BackupEvery:        values["backup-every"],
+		BackupKeep:         values["backup-keep"],
 	}
 }
 
@@ -509,6 +646,10 @@ func newCreateForm(ctx context.Context, backend Backend) screen {
 	fields := []formField{
 		textField("name", "Name", "letters, digits, - or _; becomes the directory", ""),
 		choiceField("game", "Game", "the driver stays the same for the life of the instance", gameOptions[0].value, gameOptions...),
+		choiceField("mc-publisher", "Build", "Paper adds plugins and performance; Vanilla is Mojang's server", "paper", minecraftBuildChoices...),
+		choiceField("mc-version", "Version", "newest releases first; an older id needs the CLI", ""),
+		choiceField("eula", "EULA", "Mojang's licence; the server never starts without it", "yes", eulaChoices...),
+		choiceField("online-mode", "Premium", "no lets cracked clients in, and anyone may use any name", "yes", onlineModeChoices...),
 		textField("world", "World name", "shown to players; empty uses the instance name", ""),
 		textField("seed", "Seed", "empty means random", ""),
 		choiceField("mode", "Mode", "", instanceModeNormal, modeChoices...),
@@ -530,6 +671,10 @@ func newCreateForm(ctx context.Context, backend Backend) screen {
 	setWhen(fields, map[string]func(map[string]string) bool{
 		"seed":           whenGame(gameCoreKeeper),
 		"mode":           whenGame(gameCoreKeeper),
+		"mc-publisher":   whenGame(gameMinecraft),
+		"mc-version":     whenGame(gameMinecraft),
+		"eula":           whenGame(gameMinecraft),
+		"online-mode":    whenGame(gameMinecraft),
 		"players":        notGame(gameProjectZomboid),
 		"password":       whenGame(gameCoreKeeper, gameProjectZomboid),
 		"game-id":        whenGame(gameCoreKeeper),
@@ -538,15 +683,16 @@ func newCreateForm(ctx context.Context, backend Backend) screen {
 		"caves":          whenGame(gameDontStarveTogether),
 		"udp":            whenGame(gameProjectZomboid),
 		"admin-password": whenGame(gameProjectZomboid),
-		"memory":         whenGame(gameProjectZomboid),
+		"memory":         whenGame(gameProjectZomboid, gameMinecraft),
 		"autosave":       whenGame(gameProjectZomboid),
 	})
 
 	return &form{
-		ctx:    ctx,
-		title:  "New instance",
-		cli:    "gamehost create",
-		fields: fields,
+		ctx:      ctx,
+		title:    "New instance",
+		cli:      "gamehost create",
+		fields:   fields,
+		versions: &versionField{key: "mc-version", load: backend.Env.Versions},
 		submit: func(values map[string]string) (string, error) {
 			detail, err := backend.Instances.Create(settingsFrom(values))
 			if err != nil {
@@ -590,7 +736,7 @@ func newSettingsForm(ctx context.Context, backend Backend, settings Settings) sc
 		"caves":          whenGame(gameDontStarveTogether),
 		"udp":            whenGame(gameProjectZomboid),
 		"admin-password": whenGame(gameProjectZomboid),
-		"memory":         whenGame(gameProjectZomboid),
+		"memory":         whenGame(gameProjectZomboid, gameMinecraft),
 		"autosave":       whenGame(gameProjectZomboid),
 	})
 

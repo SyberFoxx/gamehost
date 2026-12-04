@@ -97,6 +97,11 @@ type fake struct {
 	serviceOpts   ServiceOptions
 	version       string
 
+	versions    []string
+	versionsErr error
+	versionsAt  string
+	created     Settings
+
 	panelAddr string
 	panelStop func()
 	panelBoot string
@@ -122,6 +127,7 @@ func (f *fake) backend() Backend {
 				return f.detail, f.err
 			},
 			Create: func(settings Settings) (Detail, error) {
+				f.created = settings
 				f.record("create " + settings.Name)
 				detail := f.detail
 				if detail.Name == "" {
@@ -244,7 +250,11 @@ func (f *fake) backend() Backend {
 				f.record("doctor")
 				return f.report, f.err
 			},
-			Games:   func() []GameChoice { return f.games },
+			Games: func() []GameChoice { return f.games },
+			Versions: func(publisher string) ([]string, error) {
+				f.versionsAt = publisher
+				return f.versions, f.versionsErr
+			},
 			Version: func() string { return f.version },
 		},
 		Panel: PanelBackend{
