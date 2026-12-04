@@ -247,6 +247,12 @@ version scheme changed since the driver was first planned:
   is a 178 KB launcher: on its first run it puts the Vanilla server, the loader and the libraries
   under `data/.fabric/` and `data/libraries/`, so the layout and the backup already cover them.
   Fabric publishes no checksum for that endpoint; the install says so instead of pretending to verify.
+- A mod folder can be scanned without starting anything: each jar's `fabric.mod.json` gives the id,
+  version, `environment`, `depends`, `provides`, `breaks` and entrypoints. The game, loader and Java
+  are checked with the Fabric version predicate (space separated terms, `~`, `^`, `x` wildcards, a
+  bare short version is a prefix range). A mod that states no Minecraft version is reported as
+  unverified, not as compatible. Fabric API's dozens of module ids collapse into one requirement, and
+  MixinExtras counts as provided by the loader, which is what the real Sodium and Lithium jars needed.
 - `online-mode` is a managed property, written `true` unless the player chose to let cracked clients
   in. The EULA is a separate thing: it is always shown, its default answer is yes because a server
   cannot start without it, and it is never accepted without the player seeing it.

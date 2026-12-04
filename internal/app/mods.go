@@ -3,12 +3,14 @@ package app
 import (
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/syberfoxx/gamehost/internal/game"
 	"github.com/syberfoxx/gamehost/internal/games"
 	"github.com/syberfoxx/gamehost/internal/instance"
+	"github.com/syberfoxx/gamehost/internal/minecraft"
 	"github.com/syberfoxx/gamehost/internal/store"
 )
 
@@ -24,8 +26,10 @@ func runMods(args []string, stdout, stderr io.Writer) error {
 		return runModsAdd(args[1:], stdout, stderr)
 	case "remove":
 		return runModsRemove(args[1:], stdout, stderr)
+	case "scan":
+		return runModsScan(args[1:], stdout, stderr)
 	default:
-		return fmt.Errorf("unknown mods subcommand %q (want list, add or remove): %w", args[0], ErrUsage)
+		return fmt.Errorf("unknown mods subcommand %q (want list, add, remove or scan): %w", args[0], ErrUsage)
 	}
 }
 
@@ -212,4 +216,144 @@ func removeMod(s *store.Store, inst instance.Instance, id string, workshop bool)
 	}
 	*list = kept
 	return store.SaveMods(inst, mods)
+}
+
+// runModsScan reads a folder of jars and reports what each one needs.
+func runModsScan(args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("mods scan", stderr)
+	version := fs.String("mc-version", "", "Minecraft version to check against, such as 26.3")
+	loader := fs.String("loader", "", "Fabric loader version to check against, such as 0.20.1")
+	java := fs.Int("java", 0, "Java major to check against")
+	side := fs.String("side", "", "only report mods this side needs: client or server")
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
+		return usageError(err)
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("mods scan needs exactly one folder: %w", ErrUsage)
+	}
+
+	folder := fs.Arg(0)
+	mods, err := minecraft.ScanDir(folder)
+	if err != nil {
+		return err
+	}
+
+	wanted := strings.TrimSpace(*side)
+	switch wanted {
+	case "", minecraft.SideClient, minecraft.SideServer:
+	default:
+		return fmt.Errorf("side %q must be client or server: %w", wanted, ErrUsage)
+	}
+
+	target := minecraft.Target{Game: *version, Loader: *loader, Java: *java}
+	missing := minecraft.Missing(mods)
+	duplicates := minecraft.Duplicates(mods)
+
+	fmt.Fprintf(stdout, "folder  %s\n", folder)
+	if target.Game != "" {
+		fmt.Fprintf(stdout, "target  minecraft %s", target.Game)
+		if target.Loader != "" {
+			fmt.Fprintf(stdout, " · fabric %s", target.Loader)
+		}
+		if target.Java > 0 {
+			fmt.Fprintf(stdout, " · java %d", target.Java)
+		}
+		fmt.Fprintln(stdout)
+	}
+	fmt.Fprintln(stdout)
+
+	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "MOD\tID\tVERSION\tSIDE\tSTATUS")
+	blocked := 0
+	for _, mod := range mods {
+		modSide, verified := mod.Sides()
+		status := "ok"
+		var issues []minecraft.Issue
+		if target.Game != "" {
+			issues = mod.Check(target)
+			for _, issue := range issues {
+				if issue.Fatal {
+					blocked++
+					status = issue.Text
+					break
+				}
+			}
+			if status == "ok" && len(issues) > 0 {
+				status = issues[0].Text
+			}
+		}
+		if !verified && status == "ok" {
+			status = "side inferred"
+		}
+		if skipForSide(wanted, modSide) {
+			continue
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", mod.Name, orDash(mod.ID), orDash(mod.Version), modSide, status)
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+
+	writeMissing(stdout, missing)
+	writeDuplicates(stdout, duplicates)
+	if target.Game != "" {
+		if blocked > 0 {
+			fmt.Fprintf(stdout, "\n%d mods cannot run on this server\n", blocked)
+		} else {
+			fmt.Fprintln(stdout, "\nno blockers for this server")
+		}
+	}
+	return nil
+}
+
+// skipForSide reports whether a mod is irrelevant for the requested side.
+func skipForSide(wanted, side string) bool {
+	switch wanted {
+	case minecraft.SideClient:
+		return side == minecraft.SideServer
+	case minecraft.SideServer:
+		return side == minecraft.SideClient
+	default:
+		return false
+	}
+}
+
+// writeMissing prints the dependencies no scanned mod provides.
+func writeMissing(stdout io.Writer, missing map[string][]string) {
+	if len(missing) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(missing))
+	for id := range missing {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	fmt.Fprintln(stdout, "\nMISSING DEPENDENCIES")
+	for _, id := range ids {
+		fmt.Fprintf(stdout, "  %s needs %s\n", id, strings.Join(missing[id], ", "))
+	}
+}
+
+// writeDuplicates prints the mods installed more than once.
+func writeDuplicates(stdout io.Writer, duplicates map[string][]string) {
+	if len(duplicates) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(duplicates))
+	for id := range duplicates {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	fmt.Fprintln(stdout, "\nINSTALLED TWICE")
+	for _, id := range ids {
+		fmt.Fprintf(stdout, "  %s: %s\n", id, strings.Join(duplicates[id], ", "))
+	}
+}
+
+// orDash keeps an empty cell readable.
+func orDash(value string) string {
+	if value == "" {
+		return "—"
+	}
+	return value
 }

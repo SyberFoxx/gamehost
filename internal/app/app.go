@@ -54,7 +54,7 @@ commands:
   install   download the server files of an instance
   list      list instances
   logs      print or follow the newest log of an instance
-  mods      list, add or remove the mods of an instance
+  mods      list, add or remove the mods of an instance, or scan a folder
   restore   replace the world data from a backup
   serve     serve the HTTP API and web panel
   service   install or remove the systemd units of an instance
@@ -86,6 +86,7 @@ mods subcommands:
   mods list <name>
   mods add <name> <id> [--workshop]
   mods remove <name> <id> [--workshop]
+  mods scan <folder> [--mc-version 26.3] [--loader 0.20.1] [--java 25]
 
 world subcommands:
   world recreate <name> --yes   delete the generated world; next start makes a new one
