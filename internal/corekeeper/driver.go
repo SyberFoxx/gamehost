@@ -1,8 +1,12 @@
 package corekeeper
 
 import (
+	"context"
+	"io"
+
 	"github.com/syberfoxx/gamehost/internal/game"
 	"github.com/syberfoxx/gamehost/internal/instance"
+	"github.com/syberfoxx/gamehost/internal/steamcmd"
 )
 
 // Installer exposes the SteamCMD side of the package as a game.Installer.
@@ -13,6 +17,11 @@ func (Installer) AppID() string { return AppID }
 
 // InstallArgs returns the SteamCMD arguments that install the server into dir.
 func (Installer) InstallArgs(dir string) []string { return InstallArgs(dir) }
+
+// Install downloads the server files through SteamCMD.
+func (Installer) Install(ctx context.Context, dir string, out io.Writer) error {
+	return steamcmd.App{ID: AppID, Args: InstallArgs, Server: BinaryPath}.Install(ctx, dir, out)
+}
 
 // ServerPath returns the server executable inside an install directory.
 func (Installer) ServerPath(installDir string) string { return BinaryPath(installDir) }

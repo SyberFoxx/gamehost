@@ -2,9 +2,11 @@
 package dontstarvetogether
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,6 +15,7 @@ import (
 	"github.com/syberfoxx/gamehost/internal/atomicfile"
 	"github.com/syberfoxx/gamehost/internal/game"
 	"github.com/syberfoxx/gamehost/internal/instance"
+	"github.com/syberfoxx/gamehost/internal/steamcmd"
 )
 
 const (
@@ -244,6 +247,11 @@ func (Installer) InstallArgs(dir string) []string { return InstallArgs(dir) }
 
 // ServerPath returns the server binary inside an install directory.
 func (Installer) ServerPath(installDir string) string { return ServerPath(installDir) }
+
+// Install downloads the server files through SteamCMD.
+func (Installer) Install(ctx context.Context, dir string, out io.Writer) error {
+	return steamcmd.App{ID: AppID, Args: InstallArgs, Server: ServerPath}.Install(ctx, dir, out)
+}
 
 // Runner exposes the launch contract as a game.Runner.
 type Runner struct{}

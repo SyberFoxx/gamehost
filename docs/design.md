@@ -204,6 +204,24 @@ instead of leaving a surface world whose portals point at nothing.
 cluster. Once a file exists, the server and the player own it; the driver never rewrites the ini
 files. Mode, PvP, the join password and the cluster description stay in `cluster.ini`.
 
+### Minecraft Java (in progress)
+
+The server is not on Steam, so it installs itself. Facts checked live on 2026-12-04, because the
+version scheme changed since the driver was first planned:
+
+- The Mojang manifest is `https://launchermeta.mojang.com/mc/game/version_manifest_v2.json`; it
+  answers with `latest.release = "26.3"`, 929 versions, and releases named by year (`26.3`, `26.2`,
+  `26.1.2`). No version list may be embedded: the catalog is read from the manifest, and each entry
+  carries a `url` whose JSON holds `downloads.server.url` and `.sha1`.
+- Paper's v2 API answers `410 sunset`. The live one is `https://fill.papermc.io/v3/projects/paper`:
+  `.versions` groups minor ids under a major (`26.3`, `26.1` → `26.1.2`), and
+  `/versions/{version}/builds` returns newest first with `channel`, `downloads["server:default"].url`
+  and `checksums.sha256`. Example: `1.21.11` build `132` is a 54,846,016-byte jar.
+- The Paper requirements section lists Java 8, 11, 16, 17, 21 and 25, so the runtime each release
+  needs is read per version and never guessed.
+- A machine can lack Java entirely (the development one did: no `java` on `PATH`, no `/usr/lib/jvm`),
+  so `doctor` has to report it before any launch is attempted.
+
 ## 3. Architecture
 
 ```mermaid
@@ -215,7 +233,9 @@ graph TD
     K --> D["internal/corekeeper"]
     K --> L["internal/projectzomboid"]
     K --> N["internal/dontstarvetogether"]
-    B --> E["internal/steamcmd"]
+    D --> E["internal/steamcmd"]
+    L --> E
+    N --> E
     B --> F["internal/backup"]
     B --> G["internal/httpapi"]
     C --> H["internal/store"]
@@ -235,12 +255,12 @@ graph TD
 | `internal/instance` | domain model and validation | M2 |
 | `internal/process` | supervise one OS process: start, signal, wait, state | M3 |
 | `internal/logs` | log file plus in-memory ring buffer and subscribers | M4 |
-| `internal/game` | driver contracts: install args, launch, join, session id and optional startup files | M7, M14 |
+| `internal/game` | driver contracts: install, launch, join, session id and optional startup files | M7, M14, M15 |
 | `internal/games` | registry that resolves a game name to its driver | M7 |
 | `internal/corekeeper` | Core Keeper driver: args, binary, `GameID.txt` | M3 |
 | `internal/projectzomboid` | Project Zomboid driver: Steam app, `start-server.sh`, ports, launcher heap | M7, M17 |
 | `internal/dontstarvetogether` | Don't Starve Together driver: Steam app, cluster files, token, offline mode | M14 |
-| `internal/steamcmd` | install/update a dedicated server through SteamCMD | M1 |
+| `internal/steamcmd` | the SteamCMD implementation of `game.Installer` | M1, M15 |
 | `internal/backup` | tar.gz snapshots of the data directory with retention | M5 |
 | `internal/httpapi` | HTTP API plus SSE log stream and embedded UI | M6 |
 | `internal/admins` | read and write the Core Keeper `Admins.json` safely | M10 |
@@ -614,9 +634,13 @@ Each milestone is one work unit: code, tests and doc updates in the same commit.
   phase or a grace period, so both call the same start and stop helpers instead of a parallel
   implementation.
 - **Games are drivers, not branches.** `internal/game` holds two small interfaces (`Installer`,
-  `Runner`) and `internal/games` maps a name to one registration, so the CLI and the API ask for
-  install arguments, a launch command and join information without knowing the game. Adding a game
-  means one package and one registry entry.
+  `Runner`) and `internal/games` maps a name to one registration, so the CLI and the API ask for an
+  install, a launch command and join information without knowing the game. Adding a game means one
+  package and one registry entry.
+- **The installer owns its download.** `game.Installer` is `Install(ctx, dir, out)` plus
+  `ServerPath(dir)`, so a game distributed outside Steam brings its own fetch instead of pretending
+  to be SteamCMD arguments. `internal/steamcmd.App` is the one Steam implementation; the app layer
+  never locates SteamCMD, and a Steam-less driver installs without it.
 - **The admin list belongs to the server.** Core Keeper rewrites `Admins.json` on exit, so the
   manager only edits it while stopped, keeps the server's own shape (`index`, `privileges`, `name`,
   numeric `steamId`), renumbers from one and writes atomically. It never imports a Steam ID as text:

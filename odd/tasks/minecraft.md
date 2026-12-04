@@ -1,0 +1,76 @@
+# Minecraft Java driver (M15)
+
+Goal: a Minecraft Java server behind the same driver interface, in three loaders (vanilla/Paper,
+Fabric, Forge/NeoForge), with the player choosing the version and whether the server takes mods.
+
+Verbatim request (author, 2026-12-04), kept for the record:
+
+> podemos arrancar vanilla+paper para ocmenzar ya luego sumamos fabric y luego forge y neoforge, pero
+> quireo que los servers de minecraft sean compatibles con todas las versiones es decir, que ponga al
+> usuario a escoger la version que desea montar su servers y si tendra o no mods, que sea algo
+> interactivo para crear su server
+
+> pon eso en los 2 en TUI y CLI, con un diseño moderno y perfecto hasta con animaciones y todo para
+> esa TUI
+
+## Contract, verified before code
+
+Checked live on 2026-12-04, because the version scheme changed since the last release knowledge:
+
+- Mojang manifest `https://launchermeta.mojang.com/mc/game/version_manifest_v2.json` answers 200 with
+  `latest = {release: "26.3", snapshot: "26.4-rc-1"}` and 929 versions. Releases are now year based
+  (`26.3`), so **no version list may be hardcoded**: the catalog is read from the manifest.
+- Each manifest entry has a `url` whose JSON carries `downloads.server.url` and `.sha1` for vanilla.
+- Paper's v2 API (`https://api.papermc.io/v2/...`) answers **410 sunset**. The live API is
+  `https://fill.papermc.io/v3/projects/paper`:
+  - versions: `.versions[major]` lists minor ids, newest first (`26.3`, `26.2`, `26.1` → `26.1.2`).
+  - builds: `GET /v3/projects/paper/versions/{version}/builds` returns a newest-first array with
+    `id`, `channel` (`STABLE`), `downloads["server:default"].url` and `.checksums.sha256`.
+  - example: `1.21.11` build `132` → `paper-1.21.11-132.jar`, 54,846,016 bytes.
+- The Paper docs list Java 8/11/16/17/21/25 in the requirements section; the exact
+  version→Java mapping must be read per release before the launcher pins a runtime.
+- This machine has **no `java` on PATH** and no `/usr/lib/jvm`: the doctor check is mandatory, and
+  the driver cannot assume a runtime exists.
+
+## Specs
+
+- **S1.** Vanilla and Paper first, as one install path with two catalogs. Fabric later, Forge and
+  NeoForge last. No loader may be added by branching on the game name in the CLI.
+- **S2.** Any version the catalogs list is selectable, including future ones. The list is fetched,
+  never embedded. An offline machine keeps working with the last cached catalog.
+- **S3.** Creating a server asks, interactively, which version and whether it takes mods. The answer
+  chooses the loader: no mods → vanilla or Paper; mods → the loader for that answer.
+- **S4.** The same flow exists in the CLI (`gamehost new`) and in the TUI, with the same question
+  order and the same validation.
+- **S5.** The TUI wizard looks deliberate: one screen per question, keyboard driven, a visible
+  selection, a spinner while the catalog loads, and transitions that do not flicker on a slow
+  terminal. No emoji, no gradient text, no "✨".
+- **S6.** The EULA is never accepted on the player's behalf: the text is shown and `eula=true` is
+  written only after an explicit yes.
+- **S7.** `server.properties` is written by the driver's `Prepare`, so ports, world name, seed and
+  `max-players` live in one place and a reinstall never loses them.
+- **S8.** The three existing drivers keep byte-identical launch arguments and install behaviour.
+- **S9.** Tests never touch the network. Catalogs are read through an injectable fetcher with
+  recorded fixtures.
+
+## Tasks
+
+| ID | Task | Specs | Route | Status |
+| --- | --- | --- | --- | --- |
+| T1 | Generic install step: `game.Installer` installs itself, `steamcmd` becomes one implementation | S8 | inline | done |
+| T2 | Version catalog: Mojang manifest + Paper `fill` v3, cached, injectable fetcher | S2, S9 | inline | pending |
+| T3 | Vanilla/Paper install, EULA gate, `server.properties`, launch, world reset | S1, S6, S7 | inline | pending |
+| T4 | CLI creation flow: version + mods questions | S3, S4 | inline | pending |
+| T5 | TUI wizard with the catalog spinner and transitions | S4, S5 | inline | pending |
+| T6 | Fabric loader | S1 | pending | pending |
+| T7 | Forge / NeoForge loaders | S1 | pending | pending |
+| T8 | Doctor: Java presence and the version each server needs | S1 | pending | pending |
+
+## Log
+
+- L1. Request quoted above: vanilla+Paper, all versions, mods optional, interactive, CLI and TUI,
+  modern TUI.
+- L2. Verified the catalogs before writing anything; found the Paper v2 sunset and the new year-based
+  Mojang versions. Recorded in `docs/design.md`.
+- L3. T1 landed: `game.Installer` is now `ServerPath(dir)` + `Install(ctx, dir, out)`; `steamcmd.App`
+  is the SteamCMD implementation; `app/download.go` no longer locates SteamCMD itself.
