@@ -52,6 +52,9 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 - **S8.** The three existing drivers keep byte-identical launch arguments and install behaviour.
 - **S9.** Tests never touch the network. Catalogs are read through an injectable fetcher with
   recorded fixtures.
+- **S10.** The server listens on every interface: `server-ip` stays empty, so the same instance
+  answers on the LAN and on a ZeroTier address. Pinning a bind address would break the friends'
+  setup the author already uses.
 
 ## Tasks
 
