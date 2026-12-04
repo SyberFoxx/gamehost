@@ -524,7 +524,9 @@ func lobbyScanFolder(settings tui.ScanSettings) (tui.FolderReport, error) {
 		}
 	}
 
-	target := minecraft.Target{Game: settings.Game, Loader: settings.Loader, Java: settings.Java}
+	target := minecraft.Target{
+		Game: settings.Game, Loader: settings.Loader, Kind: settings.Publisher, Java: settings.Java,
+	}
 	rows := make([][2]string, 0, len(mods))
 	report := tui.FolderReport{Total: len(mods)}
 	for _, mod := range mods {
@@ -608,6 +610,7 @@ func lobbyWritePack(settings tui.PackSettings, keepUnknown bool) (tui.PackOutcom
 		Name:        settings.Name,
 		Game:        settings.Game,
 		Loader:      settings.Loader,
+		LoaderKind:  settings.Publisher,
 		Format:      settings.Format,
 		Include:     settings.Include,
 		KeepUnknown: keepUnknown,

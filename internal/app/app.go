@@ -86,8 +86,9 @@ mods subcommands:
   mods list <name>
   mods add <name> <id> [--workshop]
   mods remove <name> <id> [--workshop]
-  mods scan <folder> [--mc-version 26.3] [--loader 0.20.1] [--java 25]
-  mods pack <folder> --out <dir> [--format zip|mrpack] [--include all|server|client]
+  mods scan <folder> [--mc-version 26.3] [--mc-publisher neoforge] [--loader 26.3.0.119] [--java 25]
+  mods pack <folder> --out <dir> [--mc-publisher forge] [--loader 66.1.9] [--format zip|mrpack]
+                     [--include all|server|client]
 
 world subcommands:
   world recreate <name> --yes   delete the generated world; next start makes a new one

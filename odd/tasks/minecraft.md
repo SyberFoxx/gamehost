@@ -60,6 +60,15 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
   manifest of the selected loader is reported as "wrong loader", not as unreadable.
 - **S15.** The lobby offers the same creation, scan and pack flows the CLI has. Nothing that can
   create a server or build a pack may exist only in the command line.
+- **S16.** NeoForge for Minecraft 1.20.1 resolves from the coordinate it is actually published at
+  (`net/neoforged/forge`, id `1.20.1-47.1.x`), not only from `net/neoforged/neoforge`, and its
+  install and launch read the same artifact group. The list is still read from maven, never
+  hardcoded.
+- **S17.** A jar whose metadata belongs to another loader is a blocker, reported as "wrong loader"
+  and naming both, never as compatible. (This completes S14.)
+- **S18.** A pack never guesses the loader: the loader kind comes from the request
+  (`--mc-publisher`, and the same row in the lobby) or from an unambiguous scan, and when it is
+  unknown an `.mrpack` is refused instead of being written without a loader.
 - **S11.** A folder of jars can be scanned: `fabric.mod.json` is read, the game version,
   the loader and the Java are checked, and each mod is classified as client, server or both.
   A mod whose metadata says nothing is reported as unverified, never as compatible.
@@ -90,6 +99,9 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 | T7d | Packs per loader: `neoforge` and `forge` dependency nodes | S12, S13 | inline | done |
 | T7e | Lobby parity: create, scan and pack in the TUI | S15 | inline | done |
 | T8 | Doctor: Java presence and the installed majors | S1 | inline | done |
+| T9a | NeoForge 1.20.1: its coordinate, installer and argument path | S16 | inline | done |
+| T9b | Wrong loader is a blocker in the scan | S14, S17 | inline | done |
+| T9c | Pack loader kind from the publisher, refuse when unknown | S12, S18, S15 | inline | done |
 
 ## Forge and NeoForge: contract verified
 
@@ -123,6 +135,19 @@ Endpoints checked before coding:
   verified against a real install before the driver pins a command line.
 
 ## Log
+
+- L17. T9a, T9b and T9c landed and were run for real. NeoForge `1.20.1-47.1.106` came from
+  `net/neoforged/forge`, installed in 16 s on Java 17, booted a world in 9.0 s and stopped clean;
+  `show` names `neoforge 1.20.1 (1.20.1-47.1.106)`. A Forge jar declaring `[26.3]` scanned against
+  a NeoForge target is now a blocker ("is built for Forge, this server runs NeoForge") and stays
+  clean against a Forge one. A pack of an empty folder is refused instead of written without a
+  loader; `--mc-publisher forge --loader 66.1.9` writes `forge` in the index; a folder mixing
+  Forge and NeoForge jars is refused even when the publisher was named; an `.mrpack` without
+  `--loader` is refused. The lobby grew the same loader row, checked by the pack review test.
+- L16. "ok arreglemos lo que rompe hoy". Three defects the author saw when asking what was missing:
+  NeoForge 1.20.1 was unresolvable because it lives under `net/neoforged/forge`; a Forge jar
+  scanned against a NeoForge target passed as clean; and a pack with no loader version was written
+  without any loader key (and one with `--loader` on a Forge folder wrote `fabric-loader`).
 
 - L1. Request quoted above: vanilla+Paper, all versions, mods optional, interactive, CLI and TUI,
   modern TUI.

@@ -284,3 +284,121 @@ func TestDetectLoaderMixed(t *testing.T) {
 		t.Fatalf("error = %v, want a mixed-loader refusal", err)
 	}
 }
+
+// zipEntry reads one text entry from a written pack.
+func zipEntry(t *testing.T, path, name string) string {
+	t.Helper()
+
+	reader, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
+
+	for _, file := range reader.File {
+		if file.Name != name {
+			continue
+		}
+		rc, err := file.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	t.Fatalf("no %s in %s", name, path)
+	return ""
+}
+
+// covers a folder whose loader nobody can tell: the pack is refused
+func TestBuildPackRefusesUnknownLoader(t *testing.T) {
+	t.Parallel()
+
+	_, err := BuildPack(PackRequest{
+		Name: "pack", Game: "26.3", Format: PackMrpack, Include: IncludeAll,
+		OutDir: t.TempDir(), Mods: []Mod{{File: "notes.txt"}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "loader") {
+		t.Fatalf("error = %v, want a refusal that names the loader", err)
+	}
+}
+
+// covers an .mrpack with no loader version: the launcher cannot install it
+func TestBuildPackMrpackNeedsLoaderVersion(t *testing.T) {
+	t.Parallel()
+
+	_, err := BuildPack(PackRequest{
+		Name: "pack", Game: "26.3", Format: PackMrpack, Include: IncludeAll,
+		LoaderKind: LoaderNeoForge, OutDir: t.TempDir(),
+	})
+	if err == nil || !strings.Contains(err.Error(), "loader") {
+		t.Fatalf("error = %v, want a refusal that names the loader version", err)
+	}
+
+	// A zip still works, because a person installs the loader by hand.
+	result, err := BuildPack(PackRequest{
+		Name: "pack", Game: "26.3", Format: PackZip, Include: IncludeAll,
+		LoaderKind: LoaderNeoForge, OutDir: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatalf("BuildPack() error = %v", err)
+	}
+	if readme := zipEntry(t, result.Path, "LEEME.txt"); !strings.Contains(readme, "NeoForge") {
+		t.Errorf("readme does not name the loader:\n%s", readme)
+	}
+}
+
+// covers the loader coming from the publisher instead of being guessed
+func TestBuildPackLoaderKindFromRequest(t *testing.T) {
+	t.Parallel()
+
+	result, err := BuildPack(PackRequest{
+		Name: "pack", Game: "26.3", Format: PackMrpack, Include: IncludeAll,
+		LoaderKind: LoaderForge, Loader: "66.1.9", OutDir: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatalf("BuildPack() error = %v", err)
+	}
+	deps := mrpackDependencies(t, result.Path)
+	if deps["forge"] != "66.1.9" {
+		t.Errorf("dependencies = %v, want forge 66.1.9", deps)
+	}
+	if _, ok := deps["fabric-loader"]; ok {
+		t.Errorf("dependencies = %v, want no fabric-loader", deps)
+	}
+}
+
+// covers a jar of another loader inside a pack that names one
+func TestBuildPackRejectsWrongLoaderJar(t *testing.T) {
+	t.Parallel()
+
+	_, err := BuildPack(PackRequest{
+		Name: "pack", Game: "26.3", Format: PackMrpack, Include: IncludeAll,
+		LoaderKind: LoaderForge, Loader: "66.1.9", OutDir: t.TempDir(),
+		Mods: []Mod{{File: "jei.jar", Loader: LoaderNeoForge}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "NeoForge") {
+		t.Fatalf("error = %v, want a refusal that names the jar loader", err)
+	}
+}
+
+// covers a Fabric pack keeping the loader name its readme always carried
+func TestBuildPackFabricReadme(t *testing.T) {
+	t.Parallel()
+
+	result, err := BuildPack(PackRequest{
+		Name: "pack", Game: "26.3", Format: PackZip, Include: IncludeAll,
+		LoaderKind: LoaderFabric, Loader: "0.20.1", OutDir: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatalf("BuildPack() error = %v", err)
+	}
+	readme := zipEntry(t, result.Path, "LEEME.txt")
+	if !strings.Contains(readme, "Minecraft 26.3 con Fabric Loader 0.20.1") {
+		t.Errorf("readme changed for Fabric:\n%s", readme)
+	}
+}

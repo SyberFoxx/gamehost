@@ -274,14 +274,24 @@ version scheme changed since the driver was first planned:
 - NeoForge builds come from `maven-metadata.xml` and encode the game (`26.3.0.119`, `21.1.268`), so
   the newest build of a game is the last matching id, not the newest id. Forge builds come from
   `promotions_slim.json`, where the recommended build wins over the latest.
+- The 1.20.1 NeoForge line is published under the Forge artifact it inherited
+  (`net/neoforged/forge`, ids `1.20.1-47.1.106`), not under `net/neoforged/neoforge`. The catalog
+  tries both coordinates for a game, and the installer, the argument file and the launch all read
+  the artifact the id belongs to, so the install and the launch never disagree.
 - A jar is identified by the manifest its loader reads: `fabric.mod.json`, `META-INF/mods.toml` or
   `META-INF/neoforge.mods.toml`. The two TOML shapes differ in how they mark a required dependency
   (`mandatory` versus `type`) and use Maven ranges (`[1.21, 1.21.1)`, `[26.3]`), so `satisfiesRange`
   handles both dialects. A Forge range often ends just under the version it targets, so a mismatch
   inside the same major.minor is a warning; another family is a blocker. Neither TOML declares a
   side, so the side stays unknown until Modrinth answers.
-- A pack names the loader in `dependencies` (`fabric-loader`, `neoforge`, `forge`), detected from the
-  jars, and refuses a folder that mixes two loaders, because a pack installs exactly one.
+- A jar built for another loader is a blocker, not a warning: "is built for Forge, this server runs
+  NeoForge". The check runs whenever the target names its loader (`Target.Kind`); a scan without a
+  server in mind keeps checking only the jars.
+- A pack names the loader in `dependencies` (`fabric-loader`, `neoforge`, `forge`). The kind comes
+  from the publisher the player named (`--mc-publisher`, same row in the lobby) or from an
+  unambiguous scan; a folder that says nothing is refused instead of being guessed, and a folder
+  that mixes two loaders is refused because a pack installs exactly one. An `.mrpack` also needs
+  the loader version, because a launcher installs the build it names.
 - `online-mode` is a managed property, written `true` unless the player chose to let cracked clients
   in. The EULA is a separate thing: it is always shown, its default answer is yes because a server
   cannot start without it, and it is never accepted without the player seeing it.

@@ -134,8 +134,10 @@ func TestModsPackSkipsUnknownOnNo(t *testing.T) {
 	writeTestJar(t, folder, "mystery.jar", `{"id": "mystery", "name": "Mystery", "version": "1.0"}`)
 	out := t.TempDir()
 
+	// Every mod stays out, so the folder alone cannot say which loader it is
+	// for; the publisher names it, and the pack still says so.
 	if _, err := runArgsIn(t, "n\n", "mods", "pack", folder,
-		"--offline", "--mc-version", "26.3", "--format", "zip", "--include", "server",
+		"--offline", "--mc-version", "26.3", "--mc-publisher", "fabric", "--format", "zip", "--include", "server",
 		"--out", out, "--name", "amigos"); err != nil {
 		t.Fatalf("mods pack error = %v", err)
 	}

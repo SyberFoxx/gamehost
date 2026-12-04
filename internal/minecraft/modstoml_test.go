@@ -252,3 +252,28 @@ func TestMissingModsToml(t *testing.T) {
 		t.Errorf("missing = %v, want mezz_config", got)
 	}
 }
+
+// covers a jar built for another loader: it is a blocker, not compatible
+func TestCheckWrongLoader(t *testing.T) {
+	t.Parallel()
+
+	mod, err := decodeModsToml([]byte(forgeToml), LoaderForge)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	issues := mod.Check(Target{Game: "1.21", Kind: LoaderNeoForge})
+	if len(issues) != 1 || !issues[0].Fatal || issues[0].Field != "loader" {
+		t.Fatalf("issues = %v, want one fatal loader issue", issues)
+	}
+	if !strings.Contains(issues[0].Text, "Forge") || !strings.Contains(issues[0].Text, "NeoForge") {
+		t.Errorf("text = %q, want it to name both loaders", issues[0].Text)
+	}
+
+	if got := mod.Check(Target{Game: "1.21", Kind: LoaderForge}); len(got) != 0 {
+		t.Errorf("issues = %v, want none when the loader matches", got)
+	}
+	if got := mod.Check(Target{Game: "1.21"}); len(got) != 0 {
+		t.Errorf("issues = %v, want none when the target names no loader", got)
+	}
+}

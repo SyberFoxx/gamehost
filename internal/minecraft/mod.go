@@ -388,7 +388,10 @@ func Identify(ctx context.Context, mods []Mod, index Modrinth) (int, error) {
 type Target struct {
 	Game   string
 	Loader string
-	Java   int
+	// Kind is the loader the server runs: fabric, forge or neoforge. Empty
+	// skips the check, because a folder can be read without a server in mind.
+	Kind string
+	Java int
 }
 
 // Issue is one compatibility finding about a mod.
@@ -405,6 +408,14 @@ type Issue struct {
 func (m Mod) Check(target Target) []Issue {
 	if m.Problem != "" {
 		return []Issue{{Field: "jar", Text: m.Problem, Fatal: true}}
+	}
+
+	// A jar built for another loader cannot load, whatever its ranges say.
+	if target.Kind != "" && m.Loader != "" && m.Loader != target.Kind {
+		return []Issue{{
+			Field: "loader", Want: m.Loader, Have: target.Kind, Fatal: true,
+			Text: "is built for " + loaderName(m.Loader) + ", this server runs " + loaderName(target.Kind),
+		}}
 	}
 
 	if m.Loader == LoaderForge || m.Loader == LoaderNeoForge {

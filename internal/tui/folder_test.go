@@ -183,3 +183,33 @@ func TestCreateFormOffersFabric(t *testing.T) {
 		t.Fatalf("build choices = %v, want fabric", build.choices)
 	}
 }
+
+// covers the pack form naming the loader instead of letting the pack guess it
+func TestPackFormNamesTheLoader(t *testing.T) {
+	t.Parallel()
+
+	f := &fake{folderRows: FolderReport{Total: 1}}
+	form := newPackForm(f.backend().Folder).(*form)
+	form.fields[indexOf(t, form.fields, "folder")].input.SetValue("/mods")
+	form.fields[indexOf(t, form.fields, "version")].input.SetValue("26.3")
+	form.fields[indexOf(t, form.fields, "publisher")].current = 3 // forge
+	form.fields[indexOf(t, form.fields, "loader")].input.SetValue("66.1.9")
+
+	done := find[formDoneMsg](t, drain(t, form.apply()))
+	if done.err != nil {
+		t.Fatalf("pack: %v", done.err)
+	}
+	review, ok := done.next.(*packReview)
+	if !ok {
+		t.Fatalf("next = %T, want the pack review", done.next)
+	}
+	if review.settings.Publisher != "forge" {
+		t.Errorf("publisher = %q, want forge", review.settings.Publisher)
+	}
+	if f.scanArgs.Publisher != "forge" {
+		t.Errorf("scan publisher = %q, want forge", f.scanArgs.Publisher)
+	}
+	if view := review.View(100, 40); !strings.Contains(view, "forge") {
+		t.Errorf("review does not name the loader:\n%s", view)
+	}
+}

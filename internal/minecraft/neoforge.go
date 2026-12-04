@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -22,34 +23,70 @@ const (
 // neoForgeMaven is where NeoForge publishes installers.
 const neoForgeMaven = "https://maven.neoforged.net/releases/net/neoforged/neoforge"
 
-// NeoForgeVersions lists the NeoForge builds of one game version, newest last.
-// The ids encode the game: 26.3.0.119 is Minecraft 26.3, 21.1.268 is 1.21.1.
-func (c Catalog) NeoForgeVersions(ctx context.Context, game string) ([]string, error) {
-	body, err := c.fetch.Get(ctx, neoForgeMaven+"/maven-metadata.xml")
-	if err != nil {
-		return nil, fmt.Errorf("read the NeoForge versions: %w", err)
-	}
+// neoForgeLegacyMaven is the Forge artifact NeoForge used for the 1.20.1 line,
+// the only release it published before taking its own artifact name.
+const neoForgeLegacyMaven = "https://maven.neoforged.net/releases/net/neoforged/forge"
 
+// legacyNeoForgeID matches the ids of that line, which keep the whole game
+// version: 1.20.1-47.1.106. A modern id starts with the game without the
+// leading 1 (26.3.0.119) and may end in -beta, so the leading 1 is what tells
+// the two apart.
+var legacyNeoForgeID = regexp.MustCompile(`^1\.\d+\.\d+-`)
+
+// neoForgeLine is one maven coordinate NeoForge builds are published under.
+type neoForgeLine struct {
+	maven  string
+	prefix string
+}
+
+// neoForgeLines are the coordinates a game may be published under, in the
+// order they are tried. A modern game lives under the neoforge artifact with
+// the leading 1 of the game dropped; 1.20.1 lives under the Forge artifact it
+// inherited, with the whole game version in the id.
+func neoForgeLines(game string) []neoForgeLine {
+	return []neoForgeLine{
+		{neoForgeMaven, NeoForgePrefix(game) + "."},
+		{neoForgeLegacyMaven, game + "-"},
+	}
+}
+
+// NeoForgeVersions lists the NeoForge builds of one game version, newest last.
+// The ids encode the game: 26.3.0.119 is Minecraft 26.3, 21.1.268 is 1.21.1,
+// and 1.20.1-47.1.106 is the line still published as Forge.
+func (c Catalog) NeoForgeVersions(ctx context.Context, game string) ([]string, error) {
+	for _, line := range neoForgeLines(game) {
+		all, err := c.mavenVersions(ctx, line.maven)
+		if err != nil {
+			return nil, fmt.Errorf("read the NeoForge versions: %w", err)
+		}
+		out := make([]string, 0, len(all))
+		for _, version := range all {
+			if strings.HasPrefix(version, line.prefix) {
+				out = append(out, version)
+			}
+		}
+		if len(out) > 0 {
+			return out, nil
+		}
+	}
+	return nil, fmt.Errorf("NeoForge publishes no build for Minecraft %s: %w", game, ErrVersionNotFound)
+}
+
+// mavenVersions reads the version list of one maven artifact.
+func (c Catalog) mavenVersions(ctx context.Context, artifact string) ([]string, error) {
+	body, err := c.fetch.Get(ctx, artifact+"/maven-metadata.xml")
+	if err != nil {
+		return nil, err
+	}
 	var doc struct {
 		Versioning struct {
 			Versions []string `xml:"versions>version"`
 		} `xml:"versioning"`
 	}
 	if err := xml.Unmarshal(body, &doc); err != nil {
-		return nil, fmt.Errorf("decode the NeoForge versions: %w", err)
+		return nil, fmt.Errorf("decode %s: %w", artifact, err)
 	}
-
-	prefix := NeoForgePrefix(game) + "."
-	out := make([]string, 0, len(doc.Versioning.Versions))
-	for _, version := range doc.Versioning.Versions {
-		if strings.HasPrefix(version, prefix) {
-			out = append(out, version)
-		}
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("NeoForge publishes no build for Minecraft %s: %w", game, ErrVersionNotFound)
-	}
-	return out, nil
+	return doc.Versioning.Versions, nil
 }
 
 // NeoForgePrefix turns a game version into the prefix NeoForge uses, dropping
@@ -71,7 +108,8 @@ func (c Catalog) NeoForgeLatest(ctx context.Context, game string) (string, error
 // NeoForgeInstaller returns the installer of one NeoForge build. Maven
 // publishes a sha1 next to it, which the install verifies.
 func (c Catalog) NeoForgeInstaller(ctx context.Context, version string) (Artifact, error) {
-	base := fmt.Sprintf("%s/%s/neoforge-%s-installer.jar", neoForgeMaven, version, version)
+	group := neoForgeGroup(version)
+	base := fmt.Sprintf("%s/%s/%s-%s-installer.jar", neoForgeMavenFor(group), version, group, version)
 	artifact := Artifact{URL: base}
 	if body, err := c.fetch.Get(ctx, base+".sha1"); err == nil {
 		artifact.SHA1 = strings.ToLower(strings.TrimSpace(string(body)))
@@ -124,7 +162,23 @@ func installWithInstaller(ctx context.Context, catalog Catalog, open Opener, art
 	return nil
 }
 
+// neoForgeGroup is the artifact a build is published under.
+func neoForgeGroup(version string) string {
+	if legacyNeoForgeID.MatchString(version) {
+		return "forge"
+	}
+	return "neoforge"
+}
+
+// neoForgeMavenFor is where one NeoForge artifact lives.
+func neoForgeMavenFor(group string) string {
+	if group == "forge" {
+		return neoForgeLegacyMaven
+	}
+	return neoForgeMaven
+}
+
 // neoForgeArgs returns the relative argument file the launch reads.
 func neoForgeArgs(version string) string {
-	return filepath.Join("libraries", "net", "neoforged", "neoforge", version, "unix_args.txt")
+	return filepath.Join("libraries", "net", "neoforged", neoForgeGroup(version), version, "unix_args.txt")
 }

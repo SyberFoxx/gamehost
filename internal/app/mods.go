@@ -222,11 +222,22 @@ func removeMod(s *store.Store, inst instance.Instance, id string, workshop bool)
 	return store.SaveMods(inst, mods)
 }
 
+// loaderKind is the loader a --mc-publisher flag names; empty is allowed and
+// leaves the check to the jars themselves.
+func loaderKind(publisher string) (string, error) {
+	switch publisher {
+	case "", minecraft.LoaderFabric, minecraft.LoaderForge, minecraft.LoaderNeoForge:
+		return publisher, nil
+	}
+	return "", fmt.Errorf("mc-publisher %q must be fabric, neoforge or forge: %w", publisher, ErrUsage)
+}
+
 // runModsScan reads a folder of jars and reports what each one needs.
 func runModsScan(args []string, stdout, stderr io.Writer) error {
 	fs := newFlagSet("mods scan", stderr)
 	version := fs.String("mc-version", "", "Minecraft version to check against, such as 26.3")
-	loader := fs.String("loader", "", "Fabric loader version to check against, such as 0.20.1")
+	publisher := fs.String("mc-publisher", "", "loader the server runs: fabric, neoforge or forge")
+	loader := fs.String("loader", "", "loader build to check against, such as 0.20.1, 66.1.9 or 26.3.0.119")
 	java := fs.Int("java", 0, "Java major to check against")
 	side := fs.String("side", "", "only report mods this side needs: client or server")
 	offline := fs.Bool("offline", false, "skip the Modrinth lookup and trust only the jars")
@@ -235,6 +246,10 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 	}
 	if fs.NArg() != 1 {
 		return fmt.Errorf("mods scan needs exactly one folder: %w", ErrUsage)
+	}
+	kind, err := loaderKind(*publisher)
+	if err != nil {
+		return err
 	}
 
 	folder := fs.Arg(0)
@@ -259,7 +274,7 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("side %q must be client or server: %w", wanted, ErrUsage)
 	}
 
-	target := minecraft.Target{Game: *version, Loader: *loader, Java: *java}
+	target := minecraft.Target{Game: *version, Loader: *loader, Kind: kind, Java: *java}
 	missing := minecraft.Missing(mods)
 	duplicates := minecraft.Duplicates(mods)
 
@@ -395,7 +410,8 @@ func orDash(value string) string {
 func runModsPack(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs := newFlagSet("mods pack", stderr)
 	version := fs.String("mc-version", "", "Minecraft version the pack pins")
-	loader := fs.String("loader", "", "Fabric loader version the pack pins")
+	publisher := fs.String("mc-publisher", "", "loader the pack installs: fabric, neoforge or forge")
+	loader := fs.String("loader", "", "loader build the pack pins, such as 0.20.1, 66.1.9 or 26.3.0.119")
 	out := fs.String("out", ".", "folder to write the pack into")
 	format := fs.String("format", minecraft.PackZip, "pack format: zip or mrpack")
 	include := fs.String("include", "", "which mods to carry: all, server or client; asked when empty")
@@ -409,6 +425,10 @@ func runModsPack(ctx context.Context, args []string, stdin io.Reader, stdout, st
 	}
 	if *version == "" {
 		return fmt.Errorf("mods pack needs --mc-version so the pack pins the game: %w", ErrUsage)
+	}
+	kind, err := loaderKind(*publisher)
+	if err != nil {
+		return err
 	}
 
 	folder := fs.Arg(0)
@@ -468,6 +488,7 @@ func runModsPack(ctx context.Context, args []string, stdin io.Reader, stdout, st
 		Name:        packName,
 		Game:        *version,
 		Loader:      *loader,
+		LoaderKind:  kind,
 		Format:      *format,
 		Include:     choice,
 		KeepUnknown: keepUnknown,

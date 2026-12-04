@@ -3,6 +3,7 @@ package minecraft
 import (
 	"archive/zip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -77,14 +78,34 @@ func BuildPack(req PackRequest) (PackResult, error) {
 	selected := SelectMods(req.Mods, req.Include, req.KeepUnknown)
 
 	kind := req.LoaderKind
-	if kind == "" {
-		detected, err := DetectLoader(selected)
-		if err != nil {
-			return PackResult{}, err
-		}
+	detected, err := DetectLoader(selected)
+	switch {
+	case kind == "" && err == nil:
 		kind = detected
+	case kind == "":
+		// Nothing says which loader this is, and a pack has to say.
+		return PackResult{}, err
+	case errors.Is(err, ErrLoaderUnknown):
+		// The jars say nothing; the request decides.
+	case err != nil:
+		// A folder holding two loaders is refused even when one was named.
+		return PackResult{}, err
+	case detected != kind:
+		return PackResult{}, fmt.Errorf("the folder holds %s jars but the pack names %s",
+			loaderName(detected), loaderName(kind))
+	}
+	switch kind {
+	case LoaderFabric, LoaderForge, LoaderNeoForge:
+	default:
+		return PackResult{}, fmt.Errorf("loader %q must be fabric, neoforge or forge", kind)
 	}
 	req.LoaderKind = kind
+
+	// A launcher cannot install a loader nobody named a version for.
+	if req.Format == PackMrpack && req.Loader == "" {
+		return PackResult{}, fmt.Errorf("an .mrpack needs the %s version so the launcher installs it: pass --loader",
+			loaderName(kind))
+	}
 
 	result := PackResult{Mods: len(selected)}
 	for _, mod := range selected {
@@ -291,9 +312,9 @@ func copyConfigUnder(writer *zip.Writer, folder, prefix string) error {
 func readme(req PackRequest, mods []Mod, format string) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "%s\n\n", req.Name)
-	fmt.Fprintf(&out, "Minecraft %s", req.Game)
+	fmt.Fprintf(&out, "Minecraft %s con %s", req.Game, packLoaderName(req.LoaderKind))
 	if req.Loader != "" {
-		fmt.Fprintf(&out, " con Fabric Loader %s", req.Loader)
+		fmt.Fprintf(&out, " %s", req.Loader)
 	}
 	out.WriteString("\n\n")
 	fmt.Fprintf(&out, "Incluye %d mods.\n\n", len(mods))
@@ -301,7 +322,7 @@ func readme(req PackRequest, mods []Mod, format string) string {
 	if format == PackMrpack {
 		out.WriteString("Este es un pack de Modrinth (.mrpack).\n")
 		out.WriteString("Abrilo con Prism Launcher, ATLauncher o la app de Modrinth: el launcher\n")
-		out.WriteString("instala Minecraft, Fabric y los mods solo.\n")
+		fmt.Fprintf(&out, "instala Minecraft, %s y los mods solo.\n", loaderName(req.LoaderKind))
 		return out.String()
 	}
 
@@ -313,13 +334,18 @@ func readme(req PackRequest, mods []Mod, format string) string {
 	fmt.Fprintf(&out, " para Minecraft %s.\n", req.Game)
 	out.WriteString("  2. Copia la carpeta mods/ dentro de tu carpeta .minecraft.\n")
 	out.WriteString("  3. Si el pack trae config/, copiala tambien.\n")
-	out.WriteString("  4. Abre el launcher de Fabric y entra al servidor.\n\n")
+	fmt.Fprintf(&out, "  4. Abre el launcher de %s y entra al servidor.\n\n", loaderName(req.LoaderKind))
 	out.WriteString("Los mods que son solo del servidor no estan incluidos.\n")
 	return out.String()
 }
 
-// DetectLoader reports the loader the jars belong to. A folder holding more
-// than one is refused, because a pack installs exactly one.
+// ErrLoaderUnknown reports a folder whose jars do not say which loader they
+// belong to, so the caller has to name it.
+var ErrLoaderUnknown = errors.New("the folder does not say which loader it belongs to")
+
+// DetectLoader reports the loader the jars belong to. An empty folder or one
+// holding only unreadable jars says nothing (ErrLoaderUnknown), and a folder
+// holding more than one loader is refused, because a pack installs exactly one.
 func DetectLoader(mods []Mod) (string, error) {
 	seen := make(map[string]bool, 3)
 	for _, mod := range mods {
@@ -329,7 +355,7 @@ func DetectLoader(mods []Mod) (string, error) {
 	}
 	switch len(seen) {
 	case 0:
-		return LoaderFabric, nil
+		return "", fmt.Errorf("%w: pass the publisher (fabric, neoforge or forge)", ErrLoaderUnknown)
 	case 1:
 		for loader := range seen {
 			return loader, nil
@@ -355,6 +381,15 @@ func dependencyKey(kind string) string {
 	default:
 		return ""
 	}
+}
+
+// packLoaderName is how the readme names a loader. Fabric kept its full name
+// in the text every earlier pack carried, so it stays.
+func packLoaderName(kind string) string {
+	if kind == LoaderFabric {
+		return "Fabric Loader"
+	}
+	return loaderName(kind)
 }
 
 // safeName turns a pack name into a file name.

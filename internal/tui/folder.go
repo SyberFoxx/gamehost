@@ -25,11 +25,13 @@ type FolderBackend struct {
 
 // ScanSettings is one folder to read, with the target to check it against.
 type ScanSettings struct {
-	Folder  string
-	Game    string
-	Loader  string
-	Java    int
-	Offline bool
+	Folder string
+	Game   string
+	// Publisher is the loader the server runs; empty checks only the jars.
+	Publisher string
+	Loader    string
+	Java      int
+	Offline   bool
 }
 
 // PackOutcome reports what a written pack contains.
@@ -55,13 +57,15 @@ type FolderReport struct {
 
 // PackSettings is one pack to write.
 type PackSettings struct {
-	Folder  string
-	Game    string
-	Loader  string
-	Format  string
-	Include string
-	Out     string
-	Name    string
+	Folder string
+	Game   string
+	// Publisher is the loader the pack installs; empty detects it from the jars.
+	Publisher string
+	Loader    string
+	Format    string
+	Include   string
+	Out       string
+	Name      string
 }
 
 // newScanForm asks for a folder and shows what it holds.
@@ -69,7 +73,8 @@ func newScanForm(backend FolderBackend) screen {
 	fields := []formField{
 		textField("folder", "Folder", "where the jars are, such as ~/.minecraft/mods", ""),
 		textField("version", "Minecraft", "the version the folder is meant for, such as 26.3", ""),
-		textField("loader", "Fabric loader", "optional; checks the loader requirement too", ""),
+		loaderKindField("the server's loader; a jar of another one is a blocker", ""),
+		textField("loader", "Loader version", "optional; checks the loader build too", ""),
 		textField("java", "Java", "optional; the major the server runs, such as 25", ""),
 		choiceField("side", "Show", "hide the mods the other side does not need", "all",
 			choice{"all", "every mod"},
@@ -88,11 +93,12 @@ func newScanForm(backend FolderBackend) screen {
 			folder := strings.TrimSpace(values["folder"])
 			java, _ := strconv.Atoi(strings.TrimSpace(values["java"]))
 			report, err := backend.Scan(ScanSettings{
-				Folder:  folder,
-				Game:    strings.TrimSpace(values["version"]),
-				Loader:  strings.TrimSpace(values["loader"]),
-				Java:    java,
-				Offline: values["modrinth"] == "no",
+				Folder:    folder,
+				Game:      strings.TrimSpace(values["version"]),
+				Publisher: values["publisher"],
+				Loader:    strings.TrimSpace(values["loader"]),
+				Java:      java,
+				Offline:   values["modrinth"] == "no",
 			})
 			if err != nil {
 				return "", nil, err
@@ -101,6 +107,25 @@ func newScanForm(backend FolderBackend) screen {
 			return "read " + folder, newReport("Mods · "+folder, rows, report.Notes, report.Footer), nil
 		},
 	}
+}
+
+// loaderKindField is the row that names the loader, or leaves it to the jars.
+// It is a choice and not text, because the name has to match what the driver
+// understands.
+func loaderKindField(desc, def string) formField {
+	return choiceField("publisher", "Loader", desc, def,
+		choice{"", "detect from the jars"},
+		choice{"fabric", "Fabric"},
+		choice{"neoforge", "NeoForge"},
+		choice{"forge", "Forge"})
+}
+
+// loaderKindLabel names the loader a pack installs.
+func loaderKindLabel(kind string) string {
+	if kind == "" {
+		return "from the jars"
+	}
+	return kind
 }
 
 // filterRows keeps the rows of one side, using the side as the first word of
@@ -134,7 +159,8 @@ func newPackForm(backend FolderBackend) screen {
 	fields := []formField{
 		textField("folder", "Folder", "where the jars are, such as ~/.minecraft/mods", ""),
 		textField("version", "Minecraft", "the version the pack pins, such as 26.3", ""),
-		textField("loader", "Fabric loader", "optional; a launcher installs it for the player", ""),
+		loaderKindField("the loader the pack installs; empty reads it from the jars", ""),
+		textField("loader", "Loader version", "the build the pack pins; an mrpack needs it", ""),
 		choiceField("include", "Mods", "server-only mods never travel to a client pack", "all",
 			choice{"all", "all of them"},
 			choice{"server", "only the server side"},
@@ -155,19 +181,21 @@ func newPackForm(backend FolderBackend) screen {
 		fields: fields,
 		submit: func(values map[string]string) (string, screen, error) {
 			settings := PackSettings{
-				Folder:  strings.TrimSpace(values["folder"]),
-				Game:    strings.TrimSpace(values["version"]),
-				Loader:  strings.TrimSpace(values["loader"]),
-				Format:  values["format"],
-				Include: values["include"],
-				Out:     strings.TrimSpace(values["out"]),
-				Name:    strings.TrimSpace(values["name"]),
+				Folder:    strings.TrimSpace(values["folder"]),
+				Game:      strings.TrimSpace(values["version"]),
+				Publisher: values["publisher"],
+				Loader:    strings.TrimSpace(values["loader"]),
+				Format:    values["format"],
+				Include:   values["include"],
+				Out:       strings.TrimSpace(values["out"]),
+				Name:      strings.TrimSpace(values["name"]),
 			}
 			report, err := backend.Scan(ScanSettings{
-				Folder:  settings.Folder,
-				Game:    settings.Game,
-				Loader:  settings.Loader,
-				Offline: values["modrinth"] == "no",
+				Folder:    settings.Folder,
+				Game:      settings.Game,
+				Publisher: settings.Publisher,
+				Loader:    settings.Loader,
+				Offline:   values["modrinth"] == "no",
 			})
 			if err != nil {
 				return "", nil, err
@@ -245,6 +273,7 @@ func (p *packReview) View(width, _ int) string {
 	rows := [][2]string{
 		{"folder", p.settings.Folder},
 		{"minecraft", p.settings.Game},
+		{"loader", loaderKindLabel(p.settings.Publisher)},
 		{"mods", includeLabel(p.settings.Include)},
 		{"format", p.settings.Format},
 		{"output", p.settings.Out},

@@ -43,6 +43,8 @@ func loaderCatalog(body string) (Catalog, string) {
   <version>26.3.0.119</version>
   <version>21.1.268</version>
 </versions></versioning></metadata>`,
+		neoForgeLegacyMaven + "/maven-metadata.xml": `<?xml version="1.0"?>
+<metadata><versioning><versions></versions></versioning></metadata>`,
 		installer:           body,
 		installer + ".sha1": sha + "\n",
 	}}
@@ -245,5 +247,91 @@ func TestForgeArgs(t *testing.T) {
 	got := forgeArgs("26.3", "66.1.9")
 	if filepath.ToSlash(got) != want {
 		t.Errorf("args = %q, want %q", got, want)
+	}
+}
+
+// covers NeoForge for 1.20.1, which is published under the Forge artifact name
+func TestNeoForgeLegacyLine(t *testing.T) {
+	t.Parallel()
+
+	body := "legacy installer"
+	sum := sha1.Sum([]byte(body))
+	sha := hex.EncodeToString(sum[:])
+
+	legacyMaven := neoForgeLegacyMaven
+	installer := legacyMaven + "/1.20.1-47.1.106/forge-1.20.1-47.1.106-installer.jar"
+	fetch := loaderFetcher{bodies: map[string]string{
+		neoForgeMaven + "/maven-metadata.xml": `<?xml version="1.0"?>
+<metadata><versioning><versions>
+  <version>26.3.0.119</version>
+</versions></versioning></metadata>`,
+		legacyMaven + "/maven-metadata.xml": `<?xml version="1.0"?>
+<metadata><versioning><versions>
+  <version>1.20.1-47.1.105</version>
+  <version>1.20.1-47.1.106</version>
+</versions></versioning></metadata>`,
+		installer:           body,
+		installer + ".sha1": sha + "\n",
+	}}
+	catalog := NewCatalog(fetch)
+
+	versions, err := catalog.NeoForgeVersions(context.Background(), "1.20.1")
+	if err != nil {
+		t.Fatalf("NeoForgeVersions() error = %v", err)
+	}
+	want := []string{"1.20.1-47.1.105", "1.20.1-47.1.106"}
+	if strings.Join(versions, ",") != strings.Join(want, ",") {
+		t.Fatalf("versions = %v, want %v", versions, want)
+	}
+
+	latest, err := catalog.NeoForgeLatest(context.Background(), "1.20.1")
+	if err != nil {
+		t.Fatalf("NeoForgeLatest() error = %v", err)
+	}
+	if latest != "1.20.1-47.1.106" {
+		t.Errorf("latest = %q", latest)
+	}
+
+	artifact, err := catalog.NeoForgeInstaller(context.Background(), latest)
+	if err != nil {
+		t.Fatalf("NeoForgeInstaller() error = %v", err)
+	}
+	if artifact.URL != installer {
+		t.Errorf("url = %q, want %q", artifact.URL, installer)
+	}
+	if artifact.SHA1 != sha {
+		t.Errorf("sha1 = %q, want %q", artifact.SHA1, sha)
+	}
+
+	wantArgs := filepath.Join("libraries", "net", "neoforged", "forge", "1.20.1-47.1.106", "unix_args.txt")
+	if got := neoForgeArgs(latest); got != wantArgs {
+		t.Errorf("args = %q, want %q", got, wantArgs)
+	}
+}
+
+// covers a modern NeoForge build keeping the neoforge artifact name
+func TestNeoForgeCoordinates(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		group string
+		args  string
+	}{
+		"26.3.0.119": {
+			group: "neoforge",
+			args:  filepath.Join("libraries", "net", "neoforged", "neoforge", "26.3.0.119", "unix_args.txt"),
+		},
+		"1.20.1-47.1.106": {
+			group: "forge",
+			args:  filepath.Join("libraries", "net", "neoforged", "forge", "1.20.1-47.1.106", "unix_args.txt"),
+		},
+	}
+	for version, want := range cases {
+		if got := neoForgeGroup(version); got != want.group {
+			t.Errorf("neoForgeGroup(%q) = %q, want %q", version, got, want.group)
+		}
+		if got := neoForgeArgs(version); got != want.args {
+			t.Errorf("neoForgeArgs(%q) = %q, want %q", version, got, want.args)
+		}
 	}
 }
