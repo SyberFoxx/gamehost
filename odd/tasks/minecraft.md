@@ -114,6 +114,11 @@ Endpoints checked on 2026-12-04, before any code:
   modern TUI.
 - L2. Verified the catalogs before writing anything; found the Paper v2 sunset and the new year-based
   Mojang versions. Recorded in `docs/design.md`.
+- L13. The lobby reached full parity with the command line for mods: the scan form takes the Java
+  major, the side filter and the online switch; the rows carry id, side, source and status; the
+  missing and duplicated sections are drawn; and the pack form opens a review that names how many
+  mods have no side, lets `u` decide, and only writes on `enter`, reporting mods, embedded and left
+  out.
 - L12. T7e landed: the lobby offers Fabric as a build, a `Mods folder` screen that reads and reports
   a folder of jars, and a `Pack mods` screen with the same format and side questions the CLI asks.
   A form can now push a screen after a successful submit, which is how the scan report opens over it.

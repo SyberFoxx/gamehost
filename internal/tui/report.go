@@ -11,12 +11,13 @@ import (
 type reportScreen struct {
 	title  string
 	rows   [][2]string
+	notes  []string
 	footer string
 }
 
 // newReport returns a screen with the given rows.
-func newReport(title string, rows [][2]string, footer string) *reportScreen {
-	return &reportScreen{title: title, rows: rows, footer: footer}
+func newReport(title string, rows [][2]string, notes []string, footer string) *reportScreen {
+	return &reportScreen{title: title, rows: rows, notes: notes, footer: footer}
 }
 
 // Init has nothing to load: the rows are already in hand.
@@ -48,6 +49,9 @@ func (r *reportScreen) View(width, _ int) string {
 	body := titleStyle.Render(r.title)
 	if len(lines) > 0 {
 		body += "\n\n" + strings.Join(lines, "\n")
+	}
+	if len(r.notes) > 0 {
+		body += "\n\n" + strings.Join(r.notes, "\n")
 	}
 	if r.footer != "" {
 		body += "\n\n" + dimStyle.Render(r.footer)

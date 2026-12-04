@@ -104,6 +104,8 @@ type fake struct {
 	folderRows  FolderReport
 	packPath    string
 	packArgs    PackSettings
+	scanArgs    ScanSettings
+	keepUnknown bool
 
 	panelAddr string
 	panelStop func()
@@ -261,14 +263,16 @@ func (f *fake) backend() Backend {
 			Version: func() string { return f.version },
 		},
 		Folder: FolderBackend{
-			Scan: func(folder, game, loader string) (FolderReport, error) {
-				f.record("scan " + folder + " " + game + " " + loader)
+			Scan: func(settings ScanSettings) (FolderReport, error) {
+				f.record("scan " + settings.Folder + " " + settings.Game + " " + settings.Loader)
+				f.scanArgs = settings
 				return f.folderRows, f.err
 			},
-			Pack: func(settings PackSettings) (string, error) {
+			Write: func(settings PackSettings, keepUnknown bool) (PackOutcome, error) {
 				f.packArgs = settings
+				f.keepUnknown = keepUnknown
 				f.record("pack " + settings.Folder)
-				return f.packPath, f.err
+				return PackOutcome{Path: f.packPath}, f.err
 			},
 		},
 		Panel: PanelBackend{
