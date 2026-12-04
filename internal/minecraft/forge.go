@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/syberfoxx/gamehost/internal/instance"
@@ -56,24 +55,25 @@ func (c Catalog) ForgeLatest(ctx context.Context, game string) (string, error) {
 	return "", fmt.Errorf("Forge publishes no build for Minecraft %s: %w", game, ErrVersionNotFound)
 }
 
-// ForgeGames lists the game versions Forge supports, newest first by the order
-// the promotions file happens to keep.
-func (c Catalog) ForgeGames(ctx context.Context) ([]string, error) {
-	promos, err := c.forgePromos(ctx)
+// ForgeVersions lists the published builds of one game version, in the order
+// maven keeps them. The promotions file only names one build per game, so the
+// full list has to come from the metadata.
+func (c Catalog) ForgeVersions(ctx context.Context, game string) ([]string, error) {
+	all, err := c.mavenVersions(ctx, forgeMaven)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read the Forge versions: %w", err)
 	}
-	seen := make(map[string]bool, len(promos))
-	var games []string
-	for key := range promos {
-		game, _, ok := strings.Cut(key, "-")
-		if !ok || seen[game] || game == "1.1" {
-			continue
+	prefix := game + "-"
+	out := make([]string, 0, len(all))
+	for _, id := range all {
+		if strings.HasPrefix(id, prefix) {
+			out = append(out, strings.TrimPrefix(id, prefix))
 		}
-		seen[game] = true
-		games = append(games, game)
 	}
-	return games, nil
+	if len(out) == 0 {
+		return nil, fmt.Errorf("Forge publishes no build for Minecraft %s: %w", game, ErrVersionNotFound)
+	}
+	return out, nil
 }
 
 // ForgeInstaller returns the installer of one Forge build. Maven publishes a
@@ -93,6 +93,18 @@ func forgeArgs(game, build string) string {
 	return fmt.Sprintf("libraries/net/minecraftforge/forge/%s-%s/unix_args.txt", game, build)
 }
 
+// forgeUsesArgs reports whether a Forge version launches through the argument
+// files the installer writes. The launcher-based layout starts at 1.17; older
+// versions write a forge jar that is started with -jar.
+func forgeUsesArgs(game string) bool {
+	return compare(parseVersion(game), parseVersion("1.17")) >= 0
+}
+
+// forgeLauncherJar is the jar an older Forge installs and launches.
+func forgeLauncherJar(game, build string) string {
+	return fmt.Sprintf("forge-%s-%s.jar", game, build)
+}
+
 // loaderArgs returns the argument file of a launcher-based build.
 func loaderArgs(build instance.MinecraftSettings) string {
 	if build.Publisher == PublisherForge {
@@ -101,8 +113,8 @@ func loaderArgs(build instance.MinecraftSettings) string {
 	return neoForgeArgs(build.LoaderVersion)
 }
 
-// loaderInstalled reports whether one instance already has its libraries.
-func loaderInstalled(dir string, build instance.MinecraftSettings) bool {
-	_, err := os.Stat(filepath.Join(dir, loaderArgs(build)))
+// loaderInstalled reports whether one instance already has its entry point.
+func loaderInstalled(inst instance.Instance) bool {
+	_, err := os.Stat(Installer{}.ServerPath(inst))
 	return err == nil
 }

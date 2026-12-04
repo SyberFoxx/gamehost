@@ -32,8 +32,8 @@ const (
 	SideUnknown = "unknown"
 )
 
-// ErrNotAMod reports a jar without a fabric.mod.json at its root.
-var ErrNotAMod = errors.New("no fabric.mod.json")
+// ErrNotAMod reports a jar with none of the manifests a loader reads.
+var ErrNotAMod = errors.New("no mod metadata: the jar has no fabric.mod.json, mods.toml or mcmod.info")
 
 // builtinDependencies are the ids the loader provides itself, so a mod
 // depending on one is never "missing".
@@ -52,6 +52,11 @@ var builtinDependencies = map[string]bool{
 
 // maxManifest caps the metadata read from one jar.
 const maxManifest = 1 << 20
+
+// maxNested caps one jar bundled inside another. Fabric API and the Forge
+// jar-in-jar packages ship real jars here, so the cap is far larger than the
+// metadata one and still bounded.
+const maxNested = 32 << 20
 
 // Mod is one jar found in a mods folder.
 type Mod struct {
@@ -123,7 +128,7 @@ func ScanDir(dir string) ([]Mod, error) {
 	return mods, nil
 }
 
-// ReadMod reads the Fabric metadata of one jar.
+// ReadMod reads the manifest of one jar and the ids of the jars it bundles.
 func ReadMod(path string) (Mod, error) {
 	reader, err := zip.OpenReader(path)
 	if err != nil {
@@ -131,6 +136,22 @@ func ReadMod(path string) (Mod, error) {
 	}
 	defer func() { _ = reader.Close() }()
 
+	mod, err := manifestMod(&reader.Reader)
+	if err != nil {
+		return Mod{}, err
+	}
+	mod.File = filepath.Base(path)
+	if mod.Loader == LoaderFabric {
+		readNested(&reader.Reader, &mod)
+	} else {
+		readJarJar(&reader.Reader, &mod)
+	}
+	return mod, nil
+}
+
+// manifestMod reads the manifest a jar declares, without following the jars
+// bundled inside it.
+func manifestMod(reader *zip.Reader) (Mod, error) {
 	entries := make(map[string]*zip.File, len(reader.File))
 	for _, file := range reader.File {
 		entries[file.Name] = file
@@ -145,36 +166,34 @@ func ReadMod(path string) (Mod, error) {
 		if err != nil {
 			return Mod{}, err
 		}
-
-		var mod Mod
-		if manifest.loader == LoaderFabric {
-			mod, err = DecodeMod(body)
-		} else {
-			mod, err = decodeModsToml(body, manifest.loader)
+		switch manifest.path {
+		case "fabric.mod.json":
+			return DecodeMod(body)
+		case "mcmod.info":
+			return decodeMcmodInfo(body)
+		default:
+			return decodeModsToml(body, manifest.loader)
 		}
-		if err != nil {
-			return Mod{}, err
-		}
-		mod.File = filepath.Base(path)
-		if manifest.loader == LoaderFabric {
-			readNested(reader, &mod)
-		}
-		return mod, nil
 	}
 	return Mod{}, ErrNotAMod
 }
 
 // readEntry reads one zip entry with a cap, so a hostile jar cannot fill memory.
 func readEntry(file *zip.File) ([]byte, error) {
+	return readEntryLimit(file, maxManifest)
+}
+
+// readEntryLimit reads one zip entry up to limit bytes.
+func readEntryLimit(file *zip.File, limit int64) ([]byte, error) {
 	rc, err := file.Open()
 	if err != nil {
-		return nil, fmt.Errorf("open fabric.mod.json: %w", err)
+		return nil, fmt.Errorf("open %s: %w", file.Name, err)
 	}
 	defer func() { _ = rc.Close() }()
 
-	body, err := io.ReadAll(io.LimitReader(rc, maxManifest))
+	body, err := io.ReadAll(io.LimitReader(rc, limit))
 	if err != nil {
-		return nil, fmt.Errorf("read fabric.mod.json: %w", err)
+		return nil, fmt.Errorf("read %s: %w", file.Name, err)
 	}
 	return body, nil
 }
@@ -261,7 +280,7 @@ func (p *providedID) UnmarshalJSON(body []byte) error {
 
 // readNested reads the ids of the jars a bundle declares. Fabric API ships
 // dozens of modules that way, and only the nested manifests name them.
-func readNested(reader *zip.ReadCloser, mod *Mod) {
+func readNested(reader *zip.Reader, mod *Mod) {
 	if len(mod.nestedFiles) == 0 {
 		return
 	}
@@ -298,6 +317,33 @@ func readNested(reader *zip.ReadCloser, mod *Mod) {
 			}
 			mod.Nested = append(mod.Nested, module.ID)
 			mod.Nested = append(mod.Nested, module.Provides...)
+		}
+	}
+}
+
+// readJarJar records the ids of the jars a Forge or NeoForge mod bundles under
+// META-INF/jarjar, which is how those loaders carry a dependency inside a jar.
+func readJarJar(reader *zip.Reader, mod *Mod) {
+	for _, file := range reader.File {
+		if !strings.HasPrefix(file.Name, "META-INF/jarjar/") || !strings.HasSuffix(file.Name, ".jar") {
+			continue
+		}
+		body, err := readEntryLimit(file, maxNested)
+		if err != nil {
+			continue
+		}
+		nested, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+		if err != nil {
+			continue
+		}
+		inner, err := manifestMod(nested)
+		if err != nil {
+			continue
+		}
+		for _, id := range append([]string{inner.ID}, inner.Provides...) {
+			if id != "" {
+				mod.Nested = appendUnique(mod.Nested, id)
+			}
 		}
 	}
 }

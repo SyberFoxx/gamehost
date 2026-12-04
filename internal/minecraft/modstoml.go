@@ -23,6 +23,8 @@ var modManifests = []struct {
 	{"fabric.mod.json", LoaderFabric},
 	{"META-INF/neoforge.mods.toml", LoaderNeoForge},
 	{"META-INF/mods.toml", LoaderForge},
+	// The metadata Forge read before 1.13, still carried by the 1.12.2 mods.
+	{"mcmod.info", LoaderForge},
 }
 
 // modsToml is the metadata of a Forge or NeoForge mod. Both loaders share the
@@ -189,6 +191,15 @@ func (m Mod) checkModsToml(target Target) []Issue {
 		})
 	}
 
+	if want, ok := m.javaRequirement(); ok && target.Java > 0 {
+		if have := strconv.Itoa(target.Java); !satisfiesRange(want, have) {
+			issues = append(issues, Issue{
+				Field: "java", Want: want, Have: have, Fatal: true,
+				Text: "needs Java " + want + ", this server runs Java " + have,
+			})
+		}
+	}
+
 	if id, want, ok := m.loaderDependency(); ok && target.Loader != "" {
 		if !satisfiesRange(want, target.Loader) {
 			issues = append(issues, Issue{
@@ -198,20 +209,6 @@ func (m Mod) checkModsToml(target Target) []Issue {
 		}
 	}
 	return issues
-}
-
-// javaRequirement is the Java major a Forge or NeoForge mod asks for, if any.
-// Those loaders do not check it at runtime, so it is informational only.
-func (m Mod) javaRequirement() int {
-	want, ok := m.Depends["java"]
-	if !ok {
-		return 0
-	}
-	major, err := strconv.Atoi(strings.Trim(want, "[]() "))
-	if err != nil {
-		return 0
-	}
-	return major
 }
 
 // String names a loader for a message.

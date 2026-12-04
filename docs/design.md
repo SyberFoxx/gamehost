@@ -274,16 +274,35 @@ version scheme changed since the driver was first planned:
 - NeoForge builds come from `maven-metadata.xml` and encode the game (`26.3.0.119`, `21.1.268`), so
   the newest build of a game is the last matching id, not the newest id. Forge builds come from
   `promotions_slim.json`, where the recommended build wins over the latest.
+- The version list is the loader's own: Forge and NeoForge only show the Minecraft releases they
+  publish a build for (`Catalog.Supported`, read from the promotions file and the maven metadata),
+  so picking a version the loader cannot run fails at the list instead of after the answer.
+- A loader build can be pinned with `--mc-loader` (and the lobby's `Loader build` row). It is
+  checked against the published builds before anything downloads, so a typo never becomes a 404
+  during an install. A catalog that cannot be read only warns, because an offline machine still has
+  to be able to create its server. NeoForge's default is the newest stable build, not the newest beta, and Forge
+  keeps the recommended one.
+- Forge before 1.17 has another layout: the installer writes `forge-<game>-<build>.jar` beside the
+  vanilla jar and no `run.sh`, so the install verifies that jar and the launch is
+  `java <heap> -jar forge-<game>-<build>.jar nogui` from the data directory. The launcher-based
+  layout (run script plus `unix_args.txt`) starts at 1.17.
+- A jar is identified by the manifest its loader reads: `fabric.mod.json`, `META-INF/mods.toml`,
+  `META-INF/neoforge.mods.toml` or `mcmod.info`, the last being the metadata Forge read before
+  1.13 and still carried by the 1.12.2 mods.
 - The 1.20.1 NeoForge line is published under the Forge artifact it inherited
   (`net/neoforged/forge`, ids `1.20.1-47.1.106`), not under `net/neoforged/neoforge`. The catalog
   tries both coordinates for a game, and the installer, the argument file and the launch all read
   the artifact the id belongs to, so the install and the launch never disagree.
-- A jar is identified by the manifest its loader reads: `fabric.mod.json`, `META-INF/mods.toml` or
-  `META-INF/neoforge.mods.toml`. The two TOML shapes differ in how they mark a required dependency
-  (`mandatory` versus `type`) and use Maven ranges (`[1.21, 1.21.1)`, `[26.3]`), so `satisfiesRange`
-  handles both dialects. A Forge range often ends just under the version it targets, so a mismatch
-  inside the same major.minor is a warning; another family is a blocker. Neither TOML declares a
-  side, so the side stays unknown until Modrinth answers.
+- The two TOML shapes differ in how they mark a required dependency (`mandatory` versus `type`) and
+  use Maven ranges (`[1.21, 1.21.1)`, `[26.3]`), so `satisfiesRange` handles both dialects. A Forge
+  range often ends just under the version it targets, so a mismatch inside the same major.minor is a
+  warning; another family is a blocker. A TOML `java` dependency is checked against the server's
+  Java; `fml`, `forge` and `neoforge` are provided by the loader, never missing.
+- A Forge or NeoForge mod can carry a dependency inside itself under `META-INF/jarjar/`; the scan
+  reads those jars and records the ids they declare, so a bundled dependency is not reported as
+  missing. Fabric does the same with the jars its manifest names.
+- Neither TOML nor `mcmod.info` declares a side, so the side stays unknown until Modrinth answers.
+  The offline scan says so instead of pretending the jars told it something.
 - A jar built for another loader is a blocker, not a warning: "is built for Forge, this server runs
   NeoForge". The check runs whenever the target names its loader (`Target.Kind`); a scan without a
   server in mind keeps checking only the jars.

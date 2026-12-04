@@ -66,6 +66,23 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
   hardcoded.
 - **S17.** A jar whose metadata belongs to another loader is a blocker, reported as "wrong loader"
   and naming both, never as compatible. (This completes S14.)
+- **S19.** The version list is the loader's own: a Forge or NeoForge server only offers the
+  Minecraft releases that loader publishes a build for, read from its metadata, never a hardcoded
+  list, and the order is the catalog's order (newest first), never a map's.
+- **S20.** A specific loader build can be pinned from the command line (`--mc-loader`) and from the
+  lobby, checked against the published builds before the instance is created. The default is the
+  newest stable NeoForge build, the recommended Forge one and the newest stable Fabric one.
+- **S21.** A Forge version older than 1.17 installs and launches with its own layout: the jar the
+  installer writes, started with `-jar`, from the data directory. No version may be offered that
+  the driver cannot install.
+- **S22.** A jar carrying a dependency under `META-INF/jarjar/` provides the ids those jars declare,
+  so a bundled dependency is never reported as missing.
+- **S23.** `mcmod.info`, the metadata Forge read before 1.13, is read like the modern manifests:
+  id, name, version, game version and required mods.
+- **S24.** A `java` dependency declared by a Forge or NeoForge mod is checked against the Java the
+  server runs, as a blocker, instead of being ignored.
+- **S25.** The scan says when a manifest declares no side, so an offline run does not imply the
+  jars decided something they cannot.
 - **S18.** A pack never guesses the loader: the loader kind comes from the request
   (`--mc-publisher`, and the same row in the lobby) or from an unambiguous scan, and when it is
   unknown an `.mrpack` is refused instead of being written without a loader.
@@ -102,6 +119,13 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 | T9a | NeoForge 1.20.1: its coordinate, installer and argument path | S16 | inline | done |
 | T9b | Wrong loader is a blocker in the scan | S14, S17 | inline | done |
 | T9c | Pack loader kind from the publisher, refuse when unknown | S12, S18, S15 | inline | done |
+| T10a | Version list per loader, and a deterministic order | S19 | inline | done |
+| T10b | Pin a loader build, checked against the published ones | S20 | inline | done |
+| T10c | Forge before 1.17: jar install and `-jar` launch | S21 | inline | done |
+| T10d | `META-INF/jarjar` packaged dependencies | S22 | inline | done |
+| T10e | `mcmod.info` for the 1.12.2 era | S23 | inline | done |
+| T10f | Java dependency check for TOML mods | S24 | inline | done |
+| T10g | Offline scan naming the missing side | S25 | inline | done |
 
 ## Forge and NeoForge: contract verified
 
@@ -136,6 +160,13 @@ Endpoints checked before coding:
 
 ## Log
 
+- L18. "arregla tood lo de forge y neofroge del 1 al 7 todo de forma correcta y profesioanl y subes
+  loscambios y me dices que falta cuando termines". T10a-T10g landed and were run where a live check
+  is possible: the Forge list only shows 26.3 and the releases it builds (15 of them), NeoForge the
+  same plus 1.20.1, `--mc-loader 9.9.9` is refused before anything downloads, and a fully specified
+  create still reads the Java major (Java 8 for 1.16.5). The 1.16.5 install through the driver
+  left `forge-1.16.5-36.2.34.jar` in the data directory and said so; the server was not booted
+  because that version needs Java 8 and only 17, 21 and 25 are installed.
 - L17. T9a, T9b and T9c landed and were run for real. NeoForge `1.20.1-47.1.106` came from
   `net/neoforged/forge`, installed in 16 s on Java 17, booted a world in 9.0 s and stopped clean;
   `show` names `neoforge 1.20.1 (1.20.1-47.1.106)`. A Forge jar declaring `[26.3]` scanned against

@@ -181,11 +181,11 @@ func TestLaunchNeoForge(t *testing.T) {
 	t.Parallel()
 
 	inst := neoforgeInstance(t)
-	argsFile := filepath.Join(inst.DataDir, neoForgeArgs("26.3.0.119"))
-	if err := os.MkdirAll(filepath.Dir(argsFile), 0o755); err != nil {
+	script := filepath.Join(inst.DataDir, RunScript)
+	if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(argsFile, []byte(""), 0o644); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

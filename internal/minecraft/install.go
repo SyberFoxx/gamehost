@@ -48,8 +48,18 @@ type Installer struct {
 // keeps its libraries next to the world, so its entry point lives in the data
 // directory; the jar builders keep it in the install directory.
 func (Installer) ServerPath(inst instance.Instance) string {
-	if inst.Minecraft != nil && (inst.Minecraft.Publisher == PublisherNeoForge || inst.Minecraft.Publisher == PublisherForge) {
+	if inst.Minecraft == nil {
+		return filepath.Join(inst.InstallDir, JarName)
+	}
+	build := *inst.Minecraft
+	switch build.Publisher {
+	case PublisherNeoForge:
 		return filepath.Join(inst.DataDir, RunScript)
+	case PublisherForge:
+		if forgeUsesArgs(build.Version) {
+			return filepath.Join(inst.DataDir, RunScript)
+		}
+		return filepath.Join(inst.DataDir, forgeLauncherJar(build.Version, build.LoaderVersion))
 	}
 	return filepath.Join(inst.InstallDir, JarName)
 }
@@ -106,7 +116,11 @@ func (i Installer) installLoader(ctx context.Context, inst instance.Instance, bu
 	if run == nil {
 		run = runJava
 	}
-	if err := installWithInstaller(ctx, i.Catalog, i.Open, artifact, inst.DataDir, java, run, out); err != nil {
+	want := RunScript
+	if build.Publisher == PublisherForge && !forgeUsesArgs(build.Version) {
+		want = forgeLauncherJar(build.Version, build.LoaderVersion)
+	}
+	if err := installWithInstaller(ctx, i.Catalog, i.Open, artifact, inst.DataDir, java, run, want, out); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "minecraft: %s is ready\n", i.ServerPath(inst))

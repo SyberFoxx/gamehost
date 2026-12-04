@@ -15,10 +15,12 @@ import (
 
 // fakeSource serves a fixed catalog so a wizard test never opens a socket.
 type fakeSource struct {
-	publishers []string
-	java       int
-	loader     string
-	err        error
+	publishers  []string
+	java        int
+	loader      string
+	builds      []string
+	loaderCalls int
+	err         error
 }
 
 func (f *fakeSource) List(_ context.Context, publisher string) ([]minecraft.Version, error) {
@@ -37,7 +39,12 @@ func (f *fakeSource) Java(context.Context, string) (int, error) {
 	return f.java, f.err
 }
 
+func (f *fakeSource) Builds(context.Context, string, string) ([]string, error) {
+	return f.builds, f.err
+}
+
 func (f *fakeSource) Loader(context.Context, string, string) (string, error) {
+	f.loaderCalls++
 	if f.loader == "" {
 		return "0.20.1", f.err
 	}
@@ -215,5 +222,72 @@ func TestCreateMinecraftWithoutQuestions(t *testing.T) {
 	}
 	if inst.Network.Port != instance.MinecraftPort {
 		t.Errorf("port = %d, want the minecraft default", inst.Network.Port)
+	}
+}
+
+// covers a loader build the player pinned from the command line
+func TestWizardKeepsChosenLoader(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{java: 25, builds: []string{"47.2.0", "47.3.0"}}
+	plan, out := runWizard(t, src, minecraftPlan{
+		Publisher: minecraft.PublisherForge, Version: "1.20.1", Loader: "47.2.0",
+		EULA: true, OnlineMode: true, OnlineModeSet: true,
+	}, "")
+
+	if plan.Loader != "47.2.0" {
+		t.Errorf("loader = %q, want the chosen build", plan.Loader)
+	}
+	if src.loaderCalls != 0 {
+		t.Errorf("loader resolved %d times, want the chosen build kept", src.loaderCalls)
+	}
+	if strings.Contains(out, "reading the forge loader") {
+		t.Errorf("the wizard resolved a loader it already had:\n%s", out)
+	}
+}
+
+// covers a pinned loader build the publisher does not have
+func TestWizardRejectsUnknownLoader(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{java: 25, builds: []string{"47.2.0"}}
+	var out bytes.Buffer
+	_, err := newWizard(strings.NewReader(""), &out, src).minecraft(context.Background(), minecraftPlan{
+		Publisher: minecraft.PublisherForge, Version: "1.20.1", Loader: "9.9.9",
+		EULA: true, OnlineMode: true, OnlineModeSet: true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "9.9.9") {
+		t.Fatalf("error = %v, want it to name the build", err)
+	}
+}
+
+// covers a fully specified create still learning which Java it needs
+func TestWizardCompletePlanReadsJava(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{java: 8, builds: []string{"36.2.34"}}
+	plan, _ := runWizard(t, src, minecraftPlan{
+		Publisher: minecraft.PublisherForge, Version: "1.16.5", Loader: "36.2.34",
+		EULA: true, OnlineMode: true, OnlineModeSet: true,
+	}, "")
+	if plan.Java != 8 {
+		t.Errorf("java = %d, want the release major", plan.Java)
+	}
+}
+
+// covers a pinned build kept when the catalog cannot be read offline
+func TestWizardKeepsBuildWhenCatalogFails(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{java: 17, builds: nil, err: errors.New("offline")}
+	plan, out := runWizard(t, src, minecraftPlan{
+		Publisher: minecraft.PublisherForge, Version: "1.20.1", Loader: "47.2.0",
+		EULA: true, OnlineMode: true, OnlineModeSet: true,
+	}, "")
+	if plan.Loader != "47.2.0" {
+		t.Errorf("loader = %q, want it kept", plan.Loader)
+	}
+	if !strings.Contains(out, "could not check") {
+		t.Errorf("the wizard did not warn:\n%s", out)
 	}
 }

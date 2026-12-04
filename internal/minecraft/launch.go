@@ -36,10 +36,18 @@ func (Runner) Launch(inst instance.Instance) (game.Launch, error) {
 	}
 	build := *inst.Minecraft
 	if build.Publisher == PublisherNeoForge || build.Publisher == PublisherForge {
-		if !loaderInstalled(inst.DataDir, build) {
+		if !loaderInstalled(inst) {
 			return game.Launch{}, fmt.Errorf("the %s libraries are missing, run: gamehost install %s", build.Publisher, inst.Name)
 		}
 		heapFlag := fmt.Sprintf("-Xmx%dM", heap)
+		if build.Publisher == PublisherForge && !forgeUsesArgs(build.Version) {
+			// Before 1.17 the installer wrote one jar and no argument file.
+			return game.Launch{
+				Path: java,
+				Args: []string{heapFlag, "-jar", forgeLauncherJar(build.Version, build.LoaderVersion), "nogui"},
+				Dir:  inst.DataDir,
+			}, nil
+		}
 		return game.Launch{
 			Path: java,
 			Args: []string{heapFlag, "@user_jvm_args.txt", "@" + loaderArgs(build), "nogui"},

@@ -222,6 +222,17 @@ func removeMod(s *store.Store, inst instance.Instance, id string, workshop bool)
 	return store.SaveMods(inst, mods)
 }
 
+// needsModrinthForSides reports a jar whose manifest declares no side, so only
+// Modrinth can tell whether a client or a server needs it.
+func needsModrinthForSides(mods []minecraft.Mod) bool {
+	for _, mod := range mods {
+		if mod.Loader == minecraft.LoaderForge || mod.Loader == minecraft.LoaderNeoForge {
+			return true
+		}
+	}
+	return false
+}
+
 // loaderKind is the loader a --mc-publisher flag names; empty is allowed and
 // leaves the check to the jars themselves.
 func loaderKind(publisher string) (string, error) {
@@ -261,10 +272,18 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 		matched, err := minecraft.Identify(context.Background(), mods, minecraft.NewModrinth())
 		switch {
 		case err != nil:
-			fmt.Fprintf(stdout, "note    Modrinth could not be asked (%v); sides come from the jars\n\n", err)
+			fmt.Fprintf(stdout, "note    Modrinth could not be asked (%v); sides come from the jars\n", err)
+			if needsModrinthForSides(mods) {
+				fmt.Fprint(stdout, "note    Forge and NeoForge manifests declare no side, so those mods stay unknown\n")
+			}
+			fmt.Fprintln(stdout)
 		default:
 			fmt.Fprintf(stdout, "checked %d of %d jars against Modrinth\n\n", matched, len(mods))
 		}
+	}
+
+	if *offline && needsModrinthForSides(mods) {
+		fmt.Fprint(stdout, "note    Forge and NeoForge manifests declare no side, so without Modrinth every one stays unknown\n\n")
 	}
 
 	wanted := strings.TrimSpace(*side)

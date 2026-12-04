@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,9 @@ type versionSource interface {
 	List(ctx context.Context, publisher string) ([]minecraft.Version, error)
 	Java(ctx context.Context, version string) (int, error)
 	Loader(ctx context.Context, publisher, game string) (string, error)
+	// Builds lists every loader build of one game, so a pinned one is checked
+	// before anything is downloaded.
+	Builds(ctx context.Context, publisher, game string) ([]string, error)
 }
 
 // wizard asks the questions a creation flow needs, one at a time.
@@ -60,6 +64,12 @@ func (w *wizard) minecraft(ctx context.Context, plan minecraftPlan) (minecraftPl
 	complete := plan.Publisher != "" && plan.Version != "" && plan.EULA && plan.OnlineModeSet &&
 		(!isModLoader(plan.Publisher) || plan.Loader != "")
 	if complete {
+		if isModLoader(plan.Publisher) {
+			if err := w.keepBuild(ctx, plan); err != nil {
+				return plan, err
+			}
+		}
+		w.resolveJava(ctx, &plan)
 		return plan, nil
 	}
 
@@ -97,22 +107,22 @@ func (w *wizard) minecraft(ctx context.Context, plan minecraftPlan) (minecraftPl
 		plan.Version = version.ID
 	}
 
-	if isModLoader(plan.Publisher) && plan.Loader == "" {
-		fmt.Fprintf(w.out, "  reading the %s loader for %s\n", plan.Publisher, plan.Version)
-		loader, err := w.src.Loader(ctx, plan.Publisher, plan.Version)
-		if err != nil {
-			return plan, fmt.Errorf("read the %s loader for %s: %w", plan.Publisher, plan.Version, err)
+	if isModLoader(plan.Publisher) {
+		if plan.Loader != "" {
+			if err := w.keepBuild(ctx, plan); err != nil {
+				return plan, err
+			}
+		} else {
+			fmt.Fprintf(w.out, "  reading the %s loader for %s\n", plan.Publisher, plan.Version)
+			loader, err := w.src.Loader(ctx, plan.Publisher, plan.Version)
+			if err != nil {
+				return plan, fmt.Errorf("read the %s loader for %s: %w", plan.Publisher, plan.Version, err)
+			}
+			plan.Loader = loader
 		}
-		plan.Loader = loader
 	}
 
-	// The Java major only decides which runtime the launch picks. When the
-	// catalog cannot answer, the launch falls back to the java on PATH.
-	if java, err := w.src.Java(ctx, plan.Version); err == nil {
-		plan.Java = java
-	} else {
-		fmt.Fprintf(w.out, "  could not read the Java for %s: %v; the launch will use the java on PATH\n", plan.Version, err)
-	}
+	w.resolveJava(ctx, &plan)
 
 	if !plan.EULA {
 		fmt.Fprint(w.out, eulaNotice)
@@ -133,6 +143,50 @@ func (w *wizard) minecraft(ctx context.Context, plan minecraftPlan) (minecraftPl
 		plan.OnlineMode = premium
 	}
 	return plan, nil
+}
+
+// resolveJava fills the major the release needs. It only decides which runtime
+// the launch picks; when the catalog cannot answer, the launch uses the java on
+// PATH.
+func (w *wizard) resolveJava(ctx context.Context, plan *minecraftPlan) {
+	if plan.Java != 0 {
+		return
+	}
+	java, err := w.src.Java(ctx, plan.Version)
+	if err != nil {
+		fmt.Fprintf(w.out, "  could not read the Java for %s: %v; the launch will use the java on PATH\n", plan.Version, err)
+		return
+	}
+	plan.Java = java
+}
+
+// checkLoaderBuild reports a pinned loader build the publisher does not offer.
+// A catalog that cannot be read is not a refusal: the caller warns and keeps
+// going, because an offline machine still has to create its server; only a list
+// that was read and lacks the build stops the flow (ErrUsage).
+func checkLoaderBuild(ctx context.Context, src versionSource, publisher, game, build string) error {
+	builds, err := src.Builds(ctx, publisher, game)
+	if err != nil {
+		return fmt.Errorf("read the %s builds for %s: %w", publisher, game, err)
+	}
+	if len(builds) == 0 {
+		return fmt.Errorf("%s publishes no build for Minecraft %s: %w", publisher, game, ErrUsage)
+	}
+	if slices.Contains(builds, build) {
+		return nil
+	}
+	return fmt.Errorf("%s has no build %q for Minecraft %s: %w", publisher, build, game, ErrUsage)
+}
+
+// keepBuild checks a pinned build and warns instead of failing when the catalog
+// cannot be read.
+func (w *wizard) keepBuild(ctx context.Context, plan minecraftPlan) error {
+	err := checkLoaderBuild(ctx, w.src, plan.Publisher, plan.Version, plan.Loader)
+	if err == nil || errors.Is(err, ErrUsage) {
+		return err
+	}
+	fmt.Fprintf(w.out, "  could not check the %s builds: %v; keeping %s\n", plan.Publisher, err, plan.Loader)
+	return nil
 }
 
 // isModLoader reports a publisher whose server comes from a loader installer.
@@ -260,7 +314,51 @@ func (catalogSource) List(ctx context.Context, publisher string) ([]minecraft.Ve
 	if publisher == minecraft.PublisherPaper {
 		return catalog.Paper(ctx)
 	}
-	return catalog.Vanilla(ctx)
+	versions, err := catalog.Vanilla(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// A loader can only run the releases it publishes a build for.
+	if publisher != minecraft.PublisherForge && publisher != minecraft.PublisherNeoForge {
+		return versions, nil
+	}
+	ids := make([]string, 0, len(versions))
+	for _, version := range versions {
+		ids = append(ids, version.ID)
+	}
+	supported, err := catalog.Supported(ctx, publisher, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]minecraft.Version, 0, len(versions))
+	for _, version := range versions {
+		if supported[version.ID] {
+			out = append(out, version)
+		}
+	}
+	return out, nil
+}
+
+// Builds lists every loader build of one game version.
+func (catalogSource) Builds(ctx context.Context, publisher, game string) ([]string, error) {
+	catalog := cachedCatalog()
+	switch publisher {
+	case minecraft.PublisherNeoForge:
+		return catalog.NeoForgeVersions(ctx, game)
+	case minecraft.PublisherForge:
+		return catalog.ForgeVersions(ctx, game)
+	case minecraft.PublisherFabric:
+		loaders, err := catalog.Loaders(ctx, game)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]string, 0, len(loaders))
+		for _, loader := range loaders {
+			out = append(out, loader.Version)
+		}
+		return out, nil
+	}
+	return nil, nil
 }
 
 // Java returns the major version one release needs.

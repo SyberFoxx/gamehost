@@ -35,6 +35,7 @@ func runCreate(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	caves := fs.Bool("caves", false, "run the Caves shard next to the Master (dontstarvetogether only)")
 	mcPublisher := fs.String("mc-publisher", "", "minecraft server build: vanilla, paper, fabric, neoforge or forge, asked when empty")
 	mcVersion := fs.String("mc-version", "", "minecraft version id such as 26.3 (minecraft only, required)")
+	mcLoader := fs.String("mc-loader", "", "loader build the server pins, such as 0.20.1, 47.3.0 or 26.3.0.119; newest stable when empty")
 	eula := fs.Bool("eula", false, "accept Mojang's EULA (minecraft only); the server will not start without it")
 	onlineMode := fs.Bool("online-mode", true, "require premium accounts (minecraft only); false lets cracked clients in")
 	backupEvery := fs.String("backup-every", "", "scheduled backup interval such as 24h; off by default")
@@ -107,6 +108,7 @@ func runCreate(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		plan := minecraftPlan{
 			Publisher:     *mcPublisher,
 			Version:       *mcVersion,
+			Loader:        *mcLoader,
 			EULA:          *eula,
 			OnlineMode:    *onlineMode,
 			OnlineModeSet: set["online-mode"],
@@ -187,6 +189,7 @@ var flagGames = map[string][]string{
 	"caves":          {instance.GameDontStarveTogether},
 	"mc-publisher":   {instance.GameMinecraft},
 	"mc-version":     {instance.GameMinecraft},
+	"mc-loader":      {instance.GameMinecraft},
 	"eula":           {instance.GameMinecraft},
 	"online-mode":    {instance.GameMinecraft},
 }

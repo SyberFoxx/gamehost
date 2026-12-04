@@ -95,13 +95,19 @@ func NeoForgePrefix(game string) string {
 	return strings.TrimPrefix(game, "1.")
 }
 
-// NeoForgeLatest returns the newest NeoForge build of one game version.
+// NeoForgeLatest returns the newest stable NeoForge build of one game version.
+// The metadata lists builds in release order, so the last match wins; the betas
+// it also publishes are skipped unless a game has nothing else.
 func (c Catalog) NeoForgeLatest(ctx context.Context, game string) (string, error) {
 	versions, err := c.NeoForgeVersions(ctx, game)
 	if err != nil {
 		return "", err
 	}
-	// The metadata lists builds in release order, so the last match wins.
+	for i := len(versions) - 1; i >= 0; i-- {
+		if !strings.HasSuffix(versions[i], "-beta") {
+			return versions[i], nil
+		}
+	}
 	return versions[len(versions)-1], nil
 }
 
@@ -136,9 +142,10 @@ func runJava(ctx context.Context, dir, bin string, out io.Writer, args ...string
 }
 
 // installWithInstaller downloads a loader installer into dir and runs it there.
-// The installer writes the libraries, the run scripts and the argument file the
-// launch reads, so dir has to be the directory the server later runs in.
-func installWithInstaller(ctx context.Context, catalog Catalog, open Opener, artifact Artifact, dir, java string, run runner, out io.Writer) error {
+// The installer writes the libraries and either the run script of a modern
+// loader or the jar of an older one, so dir has to be the directory the server
+// later runs in; want is the file the install has to leave behind.
+func installWithInstaller(ctx context.Context, catalog Catalog, open Opener, artifact Artifact, dir, java string, run runner, want string, out io.Writer) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create install directory: %w", err)
 	}
@@ -153,11 +160,15 @@ func installWithInstaller(ctx context.Context, catalog Catalog, open Opener, art
 	if err := run(ctx, dir, java, out, "-jar", filepath.Base(installer), "--installServer", "."); err != nil {
 		return fmt.Errorf("install the loader: %w", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, RunScript)); err != nil {
-		if _, batErr := os.Stat(filepath.Join(dir, runBat)); batErr == nil {
-			return fmt.Errorf("the installer wrote %s instead of %s", runBat, RunScript)
+	if _, err := os.Stat(filepath.Join(dir, want)); err != nil {
+		// The Windows script is the mistake worth naming: it means the loader
+		// ran but wrote the wrong launcher.
+		if want == RunScript {
+			if _, batErr := os.Stat(filepath.Join(dir, runBat)); batErr == nil {
+				return fmt.Errorf("the installer wrote %s instead of %s", runBat, want)
+			}
 		}
-		return fmt.Errorf("the installer did not write %s: %w", RunScript, err)
+		return fmt.Errorf("the installer did not write %s: %w", want, err)
 	}
 	return nil
 }

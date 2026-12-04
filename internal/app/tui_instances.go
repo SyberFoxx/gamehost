@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -107,10 +108,17 @@ func lobbyCreate(settings tui.Settings) (tui.Detail, error) {
 	if err != nil {
 		return tui.Detail{}, err
 	}
-	if opts.Game == instance.GameMinecraft && isModLoader(opts.MinecraftPublisher) && opts.MinecraftLoader == "" {
-		// Same deal as Java: without a loader the instance cannot validate.
-		if loader, err := (catalogSource{}).Loader(context.Background(), opts.MinecraftPublisher, opts.MinecraftVersion); err == nil {
-			opts.MinecraftLoader = loader
+	if opts.Game == instance.GameMinecraft && isModLoader(opts.MinecraftPublisher) {
+		if opts.MinecraftLoader == "" {
+			// Same deal as Java: without a loader the instance cannot validate.
+			if loader, err := (catalogSource{}).Loader(context.Background(), opts.MinecraftPublisher, opts.MinecraftVersion); err == nil {
+				opts.MinecraftLoader = loader
+			}
+		} else if err := checkLoaderBuild(context.Background(), catalogSource{},
+			opts.MinecraftPublisher, opts.MinecraftVersion, opts.MinecraftLoader); err != nil && errors.Is(err, ErrUsage) {
+			// An unreadable catalog is not a refusal; the install will fail on
+			// its own if the build is wrong.
+			return tui.Detail{}, err
 		}
 	}
 	if opts.Game == instance.GameMinecraft && opts.MinecraftJava == 0 {
@@ -302,6 +310,7 @@ func minecraftOptions(settings tui.Settings, opts instance.Options, fresh bool) 
 		}
 		opts.MinecraftPublisher = publisher
 		opts.MinecraftVersion = version
+		opts.MinecraftLoader = strings.TrimSpace(settings.MinecraftLoader)
 		opts.EULA = settings.EULA == "yes"
 		opts.MinecraftOnlineMode = settings.OnlineMode != "no"
 	}
@@ -515,10 +524,16 @@ func lobbyScanFolder(settings tui.ScanSettings) (tui.FolderReport, error) {
 	}
 
 	footer := "sides come from the jars"
+	if needsModrinthForSides(mods) {
+		footer = "these manifests declare no side: without Modrinth every mod stays unknown"
+	}
 	if !settings.Offline {
 		matched, err := minecraft.Identify(context.Background(), mods, minecraft.NewModrinth())
 		if err != nil {
 			footer = "Modrinth was not reachable, so the sides come from the jars"
+			if needsModrinthForSides(mods) {
+				footer = "Modrinth was not reachable and these manifests declare no side"
+			}
 		} else {
 			footer = fmt.Sprintf("checked %d of %d jars against Modrinth", matched, len(mods))
 		}

@@ -614,11 +614,25 @@ func settingsFrom(values map[string]string) Settings {
 		Caves:              values["caves"],
 		MinecraftPublisher: values["mc-publisher"],
 		MinecraftVersion:   values["mc-version"],
+		MinecraftLoader:    values["mc-loader"],
 		EULA:               values["eula"],
 		OnlineMode:         values["online-mode"],
 		BackupEvery:        values["backup-every"],
 		BackupKeep:         values["backup-keep"],
 	}
+}
+
+// whenModLoader reports a Minecraft build that comes from a loader installer,
+// which is the only case where a specific loader build can be pinned.
+func whenModLoader(values map[string]string) bool {
+	if values["game"] != gameMinecraft {
+		return false
+	}
+	switch values["mc-publisher"] {
+	case "fabric", "neoforge", "forge":
+		return true
+	}
+	return false
 }
 
 // playerHint states the limit each driver enforces.
@@ -657,6 +671,7 @@ func newCreateForm(ctx context.Context, backend Backend) screen {
 		choiceField("game", "Game", "the driver stays the same for the life of the instance", gameOptions[0].value, gameOptions...),
 		choiceField("mc-publisher", "Build", "Paper adds plugins and performance; Vanilla is Mojang's server", "paper", minecraftBuildChoices...),
 		choiceField("mc-version", "Version", "newest releases first; an older id needs the CLI", ""),
+		textField("mc-loader", "Loader build", "empty uses the newest stable build", ""),
 		choiceField("eula", "EULA", "Mojang's licence; the server never starts without it", "yes", eulaChoices...),
 		choiceField("online-mode", "Premium", "no lets cracked clients in, and anyone may use any name", "yes", onlineModeChoices...),
 		textField("world", "World name", "shown to players; empty uses the instance name", ""),
@@ -682,6 +697,7 @@ func newCreateForm(ctx context.Context, backend Backend) screen {
 		"mode":           whenGame(gameCoreKeeper),
 		"mc-publisher":   whenGame(gameMinecraft),
 		"mc-version":     whenGame(gameMinecraft),
+		"mc-loader":      whenModLoader,
 		"eula":           whenGame(gameMinecraft),
 		"online-mode":    whenGame(gameMinecraft),
 		"players":        notGame(gameProjectZomboid),

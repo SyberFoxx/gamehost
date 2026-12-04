@@ -78,6 +78,7 @@ type Settings struct {
 	// same yes/no strings the form sends.
 	MinecraftPublisher string
 	MinecraftVersion   string
+	MinecraftLoader    string
 	EULA               string
 	OnlineMode         string
 }
