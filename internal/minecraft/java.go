@@ -57,7 +57,7 @@ func jvm(major int, roots []string, look func(string) (string, error), getenv fu
 }
 
 // javaCommand is the launch command of one server jar.
-func javaCommand(bin, jar string, heapMB int) []string {
+func javaCommand(jar string, heapMB int) []string {
 	heap := strconv.Itoa(heapMB) + "M"
 	return []string{
 		"-Xms" + heap,

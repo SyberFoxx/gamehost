@@ -224,6 +224,18 @@ version scheme changed since the driver was first planned:
   so `doctor` has to report it before any launch is attempted. `JVM(major)` resolves
   `GAMEHOST_JAVA`, then `/usr/lib/jvm/java-<major>-openjdk/bin/java` and its usual aliases, then the
   `java` on `PATH`, and its error names the package to install (`jdk25-openjdk` on Arch).
+- Runtime layout: the verified jar stays at `files/server.jar` and the process runs with `data/` as
+  its working directory, so `server.properties`, `eula.txt`, the level directories, `plugins/` and
+  the server logs all land under the data directory the backup and reset commands already own.
+- The launch is `java -Xms<heap> -Xmx<heap> -XX:+UseG1GC -jar <abs>/server.jar nogui`; the heap is
+  the instance `memory` setting, `2g` by default, and `nogui` is mandatory on a headless machine.
+- `Prepare` refuses to start without `eula=true` and writes the licence only for an instance that
+  recorded the acceptance; `server.properties` gets `server-port`, `server-ip` (empty, so the LAN and
+  ZeroTier both reach it), `max-players`, `level-name` and `level-seed`, written in place so the
+  lines the player added survive every start.
+- Verified end to end on 2026-12-04 with Paper `26.3` on Java 25: the jar downloaded in 1.5 s and
+  passed its sha256, the world generated in 4.4 s, and `stop` ended the process with exit 143 after
+  the chunks were saved.
 
 ## 3. Architecture
 
@@ -645,7 +657,7 @@ Each milestone is one work unit: code, tests and doc updates in the same commit.
   Paper's `fill` v3 API through a `Fetcher`, so a new release needs no code change. `Cached` keeps
   each body under the data directory with a TTL and falls back to the stale copy when the publisher
   is unreachable; a cache write never fails the read.
-- **The installer owns its download.** `game.Installer` is `Install(ctx, dir, out)` plus
+- **The installer owns its download.** `game.Installer` is `Install(ctx, inst, out)` plus
   `ServerPath(dir)`, so a game distributed outside Steam brings its own fetch instead of pretending
   to be SteamCMD arguments. `internal/steamcmd.App` is the one Steam implementation; the app layer
   never locates SteamCMD, and a Steam-less driver installs without it.

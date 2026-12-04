@@ -105,7 +105,7 @@ func TestJVMMissing(t *testing.T) {
 func TestJavaCommand(t *testing.T) {
 	t.Parallel()
 
-	args := javaCommand("/usr/bin/java", "server.jar", 2048)
+	args := javaCommand("server.jar", 2048)
 	joined := ""
 	for _, arg := range args {
 		joined += arg + " "

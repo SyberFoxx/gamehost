@@ -19,8 +19,8 @@ func (Installer) AppID() string { return AppID }
 func (Installer) InstallArgs(dir string) []string { return InstallArgs(dir) }
 
 // Install downloads the server files through SteamCMD.
-func (Installer) Install(ctx context.Context, dir string, out io.Writer) error {
-	return steamcmd.App{ID: AppID, Args: InstallArgs, Server: BinaryPath}.Install(ctx, dir, out)
+func (Installer) Install(ctx context.Context, inst instance.Instance, out io.Writer) error {
+	return steamcmd.App{ID: AppID, Args: InstallArgs, Server: BinaryPath}.Install(ctx, inst, out)
 }
 
 // ServerPath returns the server executable inside an install directory.

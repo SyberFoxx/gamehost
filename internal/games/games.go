@@ -9,6 +9,7 @@ import (
 	"github.com/syberfoxx/gamehost/internal/dontstarvetogether"
 	"github.com/syberfoxx/gamehost/internal/game"
 	"github.com/syberfoxx/gamehost/internal/instance"
+	"github.com/syberfoxx/gamehost/internal/minecraft"
 	"github.com/syberfoxx/gamehost/internal/projectzomboid"
 )
 
@@ -36,6 +37,7 @@ func All() []game.Registration {
 			Installer: dontstarvetogether.Installer{},
 			Runner:    dontstarvetogether.Runner{},
 		},
+		minecraft.Registration(),
 	}
 }
 

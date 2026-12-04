@@ -102,3 +102,31 @@ func cacheName(url string) string {
 	sum := sha256.Sum256([]byte(url))
 	return hex.EncodeToString(sum[:16]) + ".json"
 }
+
+// HTTPOpener streams a download over the network.
+type HTTPOpener struct {
+	// Client is optional; a nil client gets no overall timeout, because a
+	// server jar is tens of megabytes and the context carries the deadline.
+	Client *http.Client
+}
+
+// Open starts the download behind url.
+func (o HTTPOpener) Open(ctx context.Context, url string) (io.ReadCloser, error) {
+	client := o.Client
+	if client == nil {
+		client = &http.Client{}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("download %s: %w", url, err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("download %s: %w", url, err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("download %s: %s", url, resp.Status)
+	}
+	return resp.Body, nil
+}

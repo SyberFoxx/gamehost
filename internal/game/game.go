@@ -22,9 +22,9 @@ type Launch struct {
 // Installer downloads the server files of one game and reports where they landed.
 // SteamCMD is one implementation; a game distributed outside Steam brings its own.
 type Installer interface {
-	// Install downloads or updates the server files into dir, streaming the
-	// progress a person would read to out.
-	Install(ctx context.Context, dir string, out io.Writer) error
+	// Install downloads or updates the server files of one instance, streaming
+	// the progress a person would read to out.
+	Install(ctx context.Context, inst instance.Instance, out io.Writer) error
 	// ServerPath returns the server entry point inside an install directory.
 	ServerPath(installDir string) string
 }

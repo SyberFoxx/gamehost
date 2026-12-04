@@ -64,7 +64,7 @@ func installInstance(ctx context.Context, command string, s *store.Store, inst i
 	}
 
 	fmt.Fprintf(stdout, "%s: downloading server files into %s\n", command, inst.InstallDir)
-	if err := driver.Installer.Install(ctx, inst.InstallDir, stdout); err != nil {
+	if err := driver.Installer.Install(ctx, inst, stdout); err != nil {
 		return fmt.Errorf("%s instance %q: %w", command, inst.Name, err)
 	}
 	serverPath := driver.Installer.ServerPath(inst.InstallDir)

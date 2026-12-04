@@ -249,8 +249,8 @@ func (Installer) InstallArgs(dir string) []string { return InstallArgs(dir) }
 func (Installer) ServerPath(installDir string) string { return ServerPath(installDir) }
 
 // Install downloads the server files through SteamCMD.
-func (Installer) Install(ctx context.Context, dir string, out io.Writer) error {
-	return steamcmd.App{ID: AppID, Args: InstallArgs, Server: ServerPath}.Install(ctx, dir, out)
+func (Installer) Install(ctx context.Context, inst instance.Instance, out io.Writer) error {
+	return steamcmd.App{ID: AppID, Args: InstallArgs, Server: ServerPath}.Install(ctx, inst, out)
 }
 
 // Runner exposes the launch contract as a game.Runner.

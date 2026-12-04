@@ -5,6 +5,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/syberfoxx/gamehost/internal/instance"
 )
 
 // covers the app arguments reaching SteamCMD and the server path lookup
@@ -19,7 +21,7 @@ func TestAppInstall(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := app.Install(context.Background(), "/games/mc", &out); err != nil {
+	if err := app.Install(context.Background(), instance.Instance{InstallDir: "/games/mc"}, &out); err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
 
