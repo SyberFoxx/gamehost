@@ -7,5 +7,9 @@
       "size": 1234567,
       "url": "https://example.invalid/objects/client-b1.7.3.jar"
     }
+  },
+  "javaVersion": {
+    "majorVersion": 8,
+    "component": "jre-legacy"
   }
 }

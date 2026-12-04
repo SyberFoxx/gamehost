@@ -7,5 +7,9 @@
       "size": 51234567,
       "url": "https://example.invalid/objects/server-26.3.jar"
     }
+  },
+  "javaVersion": {
+    "majorVersion": 25,
+    "component": "java-runtime-epsilon"
   }
 }

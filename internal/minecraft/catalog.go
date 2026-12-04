@@ -45,12 +45,14 @@ type Version struct {
 }
 
 // Artifact is a server jar that the catalog points at. A publisher signs with
-// one hash or the other, so exactly one of SHA1 and SHA256 is set.
+// one hash or the other, so exactly one of SHA1 and SHA256 is set. Java is the
+// major version the release needs, or zero when the publisher does not say.
 type Artifact struct {
 	URL    string `json:"url"`
 	Size   int64  `json:"size"`
 	SHA1   string `json:"sha1,omitempty"`
 	SHA256 string `json:"sha256,omitempty"`
+	Java   int    `json:"java,omitempty"`
 }
 
 // Fetcher returns the body behind one URL. The catalog never opens a socket
@@ -154,6 +156,9 @@ func (c Catalog) VanillaServer(ctx context.Context, version string) (Artifact, e
 				SHA1 string `json:"sha1"`
 			} `json:"server"`
 		} `json:"downloads"`
+		JavaVersion struct {
+			Major int `json:"majorVersion"`
+		} `json:"javaVersion"`
 	}
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return Artifact{}, fmt.Errorf("decode Vanilla %s: %w", version, err)
@@ -165,6 +170,7 @@ func (c Catalog) VanillaServer(ctx context.Context, version string) (Artifact, e
 		URL:  doc.Downloads.Server.URL,
 		Size: doc.Downloads.Server.Size,
 		SHA1: doc.Downloads.Server.SHA1,
+		Java: doc.JavaVersion.Major,
 	}, nil
 }
 
@@ -205,7 +211,42 @@ func (c Catalog) PaperServer(ctx context.Context, version string) (Artifact, err
 	if !ok || jar.URL == "" {
 		return Artifact{}, fmt.Errorf("Paper %s build %d: %w", version, build.ID, ErrNoServerJar)
 	}
-	return Artifact{URL: jar.URL, Size: jar.Size, SHA256: jar.Checksums.SHA256}, nil
+	// Paper's API says nothing about Java, but a Paper version shares its id
+	// with the Vanilla release it forks, so the manifest answers for it.
+	java, _ := c.javaFor(ctx, version)
+	return Artifact{URL: jar.URL, Size: jar.Size, SHA256: jar.Checksums.SHA256, Java: java}, nil
+}
+
+// javaFor reads the Java major that one version needs. It returns zero when the
+// manifest does not list the version or does not say.
+func (c Catalog) javaFor(ctx context.Context, version string) (int, error) {
+	body, err := c.fetch.Get(ctx, manifestURL)
+	if err != nil {
+		return 0, fmt.Errorf("read the Mojang manifest: %w", err)
+	}
+	entries, err := decodeManifest(body)
+	if err != nil {
+		return 0, err
+	}
+	for _, entry := range entries {
+		if entry.ID != version {
+			continue
+		}
+		body, err = c.fetch.Get(ctx, entry.URL)
+		if err != nil {
+			return 0, fmt.Errorf("read Vanilla %s: %w", version, err)
+		}
+		var doc struct {
+			JavaVersion struct {
+				Major int `json:"majorVersion"`
+			} `json:"javaVersion"`
+		}
+		if err := json.Unmarshal(body, &doc); err != nil {
+			return 0, fmt.Errorf("decode Vanilla %s: %w", version, err)
+		}
+		return doc.JavaVersion.Major, nil
+	}
+	return 0, fmt.Errorf("%q: %w", version, ErrVersionNotFound)
 }
 
 // manifestEntry is one release in the Mojang manifest.

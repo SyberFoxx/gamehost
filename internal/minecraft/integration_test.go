@@ -28,7 +28,7 @@ func TestLiveCatalog(t *testing.T) {
 	if jar.URL == "" || jar.SHA1 == "" || jar.Size == 0 {
 		t.Fatalf("VanillaServer(%q) = %+v", latest.ID, jar)
 	}
-	t.Logf("vanilla %s: %d bytes", latest.ID, jar.Size)
+	t.Logf("vanilla %s: %d bytes, java %d", latest.ID, jar.Size, jar.Java)
 
 	paper, err := catalog.Paper(ctx)
 	if err != nil {
@@ -45,5 +45,8 @@ func TestLiveCatalog(t *testing.T) {
 	if build.URL == "" || build.SHA256 == "" {
 		t.Fatalf("PaperServer(%q) = %+v", stable.ID, build)
 	}
-	t.Logf("paper %s: %d bytes", stable.ID, build.Size)
+	if build.Java == 0 {
+		t.Errorf("PaperServer(%q) has no Java major, want it from the manifest", stable.ID)
+	}
+	t.Logf("paper %s: %d bytes, java %d", stable.ID, build.Size, build.Java)
 }

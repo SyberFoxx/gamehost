@@ -113,6 +113,9 @@ func TestCatalogVanillaServer(t *testing.T) {
 	if got.Size != 51234567 {
 		t.Errorf("Size = %d", got.Size)
 	}
+	if got.Java != 25 {
+		t.Errorf("Java = %d, want 25", got.Java)
+	}
 }
 
 // covers a version that exists without a server jar
@@ -148,6 +151,9 @@ func TestCatalogPaperServer(t *testing.T) {
 	}
 	if got.SHA256 == "" || got.SHA1 != "" {
 		t.Errorf("hashes = %q, %q; want sha256 only", got.SHA256, got.SHA1)
+	}
+	if got.Java != 25 {
+		t.Errorf("Java = %d, want the Vanilla release's 25", got.Java)
 	}
 }
 

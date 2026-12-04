@@ -217,10 +217,13 @@ version scheme changed since the driver was first planned:
   `.versions` groups minor ids under a major (`26.3`, `26.1` → `26.1.2`), and
   `/versions/{version}/builds` returns newest first with `channel`, `downloads["server:default"].url`
   and `checksums.sha256`. Example: `1.21.11` build `132` is a 54,846,016-byte jar.
-- The Paper requirements section lists Java 8, 11, 16, 17, 21 and 25, so the runtime each release
-  needs is read per version and never guessed.
+- Each Mojang version JSON carries `javaVersion.majorVersion`, so the runtime is read, not guessed:
+  `26.3` → 25, `1.21.11` → 21, `1.20.4` → 17, `1.17.1` → 16. Paper's API does not publish it, but a
+  Paper version shares its id with the Vanilla release it forks, so the manifest answers for it.
 - A machine can lack Java entirely (the development one did: no `java` on `PATH`, no `/usr/lib/jvm`),
-  so `doctor` has to report it before any launch is attempted.
+  so `doctor` has to report it before any launch is attempted. `JVM(major)` resolves
+  `GAMEHOST_JAVA`, then `/usr/lib/jvm/java-<major>-openjdk/bin/java` and its usual aliases, then the
+  `java` on `PATH`, and its error names the package to install (`jdk25-openjdk` on Arch).
 
 ## 3. Architecture
 
