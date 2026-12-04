@@ -1,0 +1,38 @@
+[
+  {
+    "id": 134,
+    "channel": "EXPERIMENTAL",
+    "downloads": {
+      "server:default": {
+        "name": "paper-26.3-134.jar",
+        "checksums": { "sha256": "aaaa000000000000000000000000000000000000000000000000000000000000" },
+        "size": 55000000,
+        "url": "https://example.invalid/objects/paper-26.3-134.jar"
+      }
+    }
+  },
+  {
+    "id": 133,
+    "channel": "STABLE",
+    "downloads": {
+      "server:default": {
+        "name": "paper-26.3-133.jar",
+        "checksums": { "sha256": "bbbb111111111111111111111111111111111111111111111111111111111111" },
+        "size": 54868675,
+        "url": "https://example.invalid/objects/paper-26.3-133.jar"
+      }
+    }
+  },
+  {
+    "id": 132,
+    "channel": "STABLE",
+    "downloads": {
+      "server:default": {
+        "name": "paper-26.3-132.jar",
+        "checksums": { "sha256": "cccc222222222222222222222222222222222222222222222222222222222222" },
+        "size": 54846016,
+        "url": "https://example.invalid/objects/paper-26.3-132.jar"
+      }
+    }
+  }
+]

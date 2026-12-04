@@ -1,0 +1,9 @@
+{
+  "latest": { "release": "26.3", "snapshot": "26.4-rc-1" },
+  "versions": [
+    { "id": "26.4-rc-1", "type": "snapshot", "url": "https://example.invalid/versions/26.4-rc-1.json" },
+    { "id": "26.3", "type": "release", "url": "https://example.invalid/versions/26.3.json" },
+    { "id": "26.2", "type": "release", "url": "https://example.invalid/versions/26.2.json" },
+    { "id": "b1.7.3", "type": "old_beta", "url": "https://example.invalid/versions/b1.7.3.json" }
+  ]
+}

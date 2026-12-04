@@ -261,6 +261,7 @@ graph TD
 | `internal/projectzomboid` | Project Zomboid driver: Steam app, `start-server.sh`, ports, launcher heap | M7, M17 |
 | `internal/dontstarvetogether` | Don't Starve Together driver: Steam app, cluster files, token, offline mode | M14 |
 | `internal/steamcmd` | the SteamCMD implementation of `game.Installer` | M1, M15 |
+| `internal/minecraft` | Minecraft driver: version catalogs, server jar, properties, mods | M15 |
 | `internal/backup` | tar.gz snapshots of the data directory with retention | M5 |
 | `internal/httpapi` | HTTP API plus SSE log stream and embedded UI | M6 |
 | `internal/admins` | read and write the Core Keeper `Admins.json` safely | M10 |
@@ -637,6 +638,10 @@ Each milestone is one work unit: code, tests and doc updates in the same commit.
   `Runner`) and `internal/games` maps a name to one registration, so the CLI and the API ask for an
   install, a launch command and join information without knowing the game. Adding a game means one
   package and one registry entry.
+- **A catalog is fetched, never embedded.** Minecraft versions are read from the Mojang manifest and
+  Paper's `fill` v3 API through a `Fetcher`, so a new release needs no code change. `Cached` keeps
+  each body under the data directory with a TTL and falls back to the stale copy when the publisher
+  is unreachable; a cache write never fails the read.
 - **The installer owns its download.** `game.Installer` is `Install(ctx, dir, out)` plus
   `ServerPath(dir)`, so a game distributed outside Steam brings its own fetch instead of pretending
   to be SteamCMD arguments. `internal/steamcmd.App` is the one Steam implementation; the app layer

@@ -58,7 +58,7 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 | ID | Task | Specs | Route | Status |
 | --- | --- | --- | --- | --- |
 | T1 | Generic install step: `game.Installer` installs itself, `steamcmd` becomes one implementation | S8 | inline | done |
-| T2 | Version catalog: Mojang manifest + Paper `fill` v3, cached, injectable fetcher | S2, S9 | inline | pending |
+| T2 | Version catalog: Mojang manifest + Paper `fill` v3, cached, injectable fetcher | S2, S9 | inline | done |
 | T3 | Vanilla/Paper install, EULA gate, `server.properties`, launch, world reset | S1, S6, S7 | inline | pending |
 | T4 | CLI creation flow: version + mods questions | S3, S4 | inline | pending |
 | T5 | TUI wizard with the catalog spinner and transitions | S4, S5 | inline | pending |
@@ -72,5 +72,9 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
   modern TUI.
 - L2. Verified the catalogs before writing anything; found the Paper v2 sunset and the new year-based
   Mojang versions. Recorded in `docs/design.md`.
+- L4. T2 landed: `internal/minecraft` reads both catalogs through a `Fetcher`, and `Cached` keeps
+  each body under the gamehost data directory so an offline machine still lists versions. Checked
+  against the publishers with `go test -tags integration`: Vanilla `26.4-rc-1` (64,186,483 bytes) and
+  Paper `26.3` (55,322,066 bytes).
 - L3. T1 landed: `game.Installer` is now `ServerPath(dir)` + `Install(ctx, dir, out)`; `steamcmd.App`
   is the SteamCMD implementation; `app/download.go` no longer locates SteamCMD itself.
