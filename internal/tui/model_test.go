@@ -101,6 +101,9 @@ type fake struct {
 	versionsErr error
 	versionsAt  string
 	created     Settings
+	folderRows  FolderReport
+	packPath    string
+	packArgs    PackSettings
 
 	panelAddr string
 	panelStop func()
@@ -256,6 +259,17 @@ func (f *fake) backend() Backend {
 				return f.versions, f.versionsErr
 			},
 			Version: func() string { return f.version },
+		},
+		Folder: FolderBackend{
+			Scan: func(folder, game, loader string) (FolderReport, error) {
+				f.record("scan " + folder + " " + game + " " + loader)
+				return f.folderRows, f.err
+			},
+			Pack: func(settings PackSettings) (string, error) {
+				f.packArgs = settings
+				f.record("pack " + settings.Folder)
+				return f.packPath, f.err
+			},
 		},
 		Panel: PanelBackend{
 			Start: func(_ context.Context, _, start string) (string, func(), error) {

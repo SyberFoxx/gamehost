@@ -137,6 +137,7 @@ func whenOnlineCluster(values map[string]string) bool {
 var minecraftBuildChoices = []choice{
 	{"paper", "Paper (plugins, better performance)"},
 	{"vanilla", "Vanilla (Mojang's own server)"},
+	{"fabric", "Fabric (mods)"},
 }
 
 // eulaChoices keep the licence a visible answer instead of a hidden default.
@@ -175,9 +176,12 @@ func setWhen(fields []formField, rules map[string]func(map[string]string) bool) 
 	}
 }
 
-// formDoneMsg reports the result of submitting a form.
+// formDoneMsg reports the result of submitting a form. A submit that has a
+// screen to show pushes it instead of closing the form, so the player can go
+// back and adjust what produced it.
 type formDoneMsg struct {
 	note string
+	next screen
 	err  error
 }
 
@@ -212,7 +216,7 @@ type form struct {
 	// versions loads the Minecraft version row when the wizard needs it.
 	versions *versionField
 
-	submit func(values map[string]string) (string, error)
+	submit func(values map[string]string) (string, screen, error)
 }
 
 // Init focuses the first editable field and starts reading the catalog.
@@ -229,6 +233,9 @@ func (f *form) Update(msg tea.Msg) (screen, tea.Cmd) {
 		if msg.err != nil {
 			f.err = msg.err.Error()
 			return f, nil
+		}
+		if msg.next != nil {
+			return f, tea.Batch(push(msg.next), report("%s", msg.note))
 		}
 		return f, tea.Batch(pop(), report("%s", msg.note))
 
@@ -484,8 +491,8 @@ func (f *form) apply() tea.Cmd {
 	values := f.submitted()
 	submit := f.submit
 	return func() tea.Msg {
-		note, err := submit(values)
-		return formDoneMsg{note: note, err: err}
+		note, next, err := submit(values)
+		return formDoneMsg{note: note, next: next, err: err}
 	}
 }
 
@@ -693,12 +700,12 @@ func newCreateForm(ctx context.Context, backend Backend) screen {
 		cli:      "gamehost create",
 		fields:   fields,
 		versions: &versionField{key: "mc-version", load: backend.Env.Versions},
-		submit: func(values map[string]string) (string, error) {
+		submit: func(values map[string]string) (string, screen, error) {
 			detail, err := backend.Instances.Create(settingsFrom(values))
 			if err != nil {
-				return "", err
+				return "", nil, err
 			}
-			return "created " + detail.Name, nil
+			return "created " + detail.Name, nil, nil
 		},
 	}
 }
@@ -745,12 +752,12 @@ func newSettingsForm(ctx context.Context, backend Backend, settings Settings) sc
 		title:  "Settings · " + settings.Name,
 		cli:    "gamehost config " + settings.Name,
 		fields: fields,
-		submit: func(values map[string]string) (string, error) {
+		submit: func(values map[string]string) (string, screen, error) {
 			updated, err := backend.Instances.Update(settings.Name, settingsFrom(values))
 			if err != nil {
-				return "", err
+				return "", nil, err
 			}
-			return "saved " + updated.Name, nil
+			return "saved " + updated.Name, nil, nil
 		},
 	}
 }

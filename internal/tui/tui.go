@@ -139,6 +139,7 @@ type Backend struct {
 	Service   ServiceBackend
 	Env       EnvBackend
 	Panel     PanelBackend
+	Folder    FolderBackend
 }
 
 // InstanceBackend manages instance configuration.

@@ -182,18 +182,18 @@ func newScheduleForm(ctx context.Context, backend ServerBackend, item Item, save
 			textField("every", "Every", "for example 24h or 30m; empty turns the schedule off", item.BackupEvery),
 			textField("keep", "Keep", "archives kept per class, oldest first", strconv.Itoa(keep)),
 		},
-		submit: func(values map[string]string) (string, error) {
+		submit: func(values map[string]string) (string, screen, error) {
 			count, err := parseKeep(values["keep"])
 			if err != nil {
-				return "", err
+				return "", nil, err
 			}
 			every := strings.TrimSpace(values["every"])
 			text, err := backend.Configure(item.Name, every, count)
 			if err != nil {
-				return "", err
+				return "", nil, err
 			}
 			saved(every, count)
-			return text, nil
+			return text, nil, nil
 		},
 	}
 }
@@ -220,12 +220,13 @@ func newBackupForm(ctx context.Context, backend ServerBackend, item Item) screen
 		fields: []formField{
 			textField("keep", "Keep", "archives kept after pruning, oldest first", strconv.Itoa(keep)),
 		},
-		submit: func(values map[string]string) (string, error) {
+		submit: func(values map[string]string) (string, screen, error) {
 			count, err := parseKeep(values["keep"])
 			if err != nil {
-				return "", err
+				return "", nil, err
 			}
-			return backend.Backup(ctx, item.Name, count)
+			text, err := backend.Backup(ctx, item.Name, count)
+			return text, nil, err
 		},
 	}
 }

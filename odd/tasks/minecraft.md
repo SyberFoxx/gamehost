@@ -88,7 +88,7 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 | T7b | Forge: metadata, install, launch | S13 | pending | pending |
 | T7c | TOML mod metadata for both loaders | S14 | pending | pending |
 | T7d | Packs per loader: `neoforge` and `forge` dependency nodes | S12, S13 | pending | pending |
-| T7e | Lobby parity: create, scan and pack in the TUI | S15 | pending | pending |
+| T7e | Lobby parity: create, scan and pack in the TUI | S15 | inline | done |
 | T8 | Doctor: Java presence and the installed majors | S1 | inline | done |
 
 ## Next implementation: Forge and NeoForge
@@ -114,6 +114,9 @@ Endpoints checked on 2026-12-04, before any code:
   modern TUI.
 - L2. Verified the catalogs before writing anything; found the Paper v2 sunset and the new year-based
   Mojang versions. Recorded in `docs/design.md`.
+- L12. T7e landed: the lobby offers Fabric as a build, a `Mods folder` screen that reads and reports
+  a folder of jars, and a `Pack mods` screen with the same format and side questions the CLI asks.
+  A form can now push a screen after a successful submit, which is how the scan report opens over it.
 - L11. A pack no longer drops an unclassified mod silently: the command counts them, asks
   "N mods have no side, add them anyway?" and only writes after the answer. T8 landed too: `doctor`
   reports the java it would launch with and the majors packaged under `/usr/lib/jvm`.

@@ -26,6 +26,8 @@ const (
 	actDoctor
 	actPanel
 	actCreate
+	actScan
+	actPack
 	actQuit
 )
 
@@ -56,6 +58,9 @@ var menuLines = []menuLine{
 	{action: actDoctor, label: "Environment", hint: "check what the server needs"},
 	{action: actPanel, label: "Web panel", hint: "serve the browser panel"},
 	{action: actCreate, label: "New instance", hint: "create another world"},
+	{header: true, label: "mods"},
+	{action: actScan, label: "Check a mods folder", hint: "sides, versions and what is missing"},
+	{action: actPack, label: "Pack mods", hint: "write a zip or an mrpack for friends"},
 	{action: actQuit, label: "Quit", hint: "leave the lobby"},
 }
 
@@ -192,6 +197,10 @@ func (l *lobby) activate() tea.Cmd {
 		return requestQuit()
 	case actCreate:
 		return push(newCreateForm(l.ctx, l.backend))
+	case actScan:
+		return push(newScanForm(l.backend.Folder))
+	case actPack:
+		return push(newPackForm(l.backend.Folder))
 	}
 
 	item, ok := l.current()

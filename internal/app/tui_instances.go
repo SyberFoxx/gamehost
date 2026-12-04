@@ -106,6 +106,12 @@ func lobbyCreate(settings tui.Settings) (tui.Detail, error) {
 	if err != nil {
 		return tui.Detail{}, err
 	}
+	if opts.Game == instance.GameMinecraft && opts.MinecraftPublisher == minecraft.PublisherFabric && opts.MinecraftLoader == "" {
+		// Same deal as Java: without a loader the instance cannot validate.
+		if loader, err := (catalogSource{}).Loader(context.Background(), opts.MinecraftVersion); err == nil {
+			opts.MinecraftLoader = loader
+		}
+	}
 	if opts.Game == instance.GameMinecraft && opts.MinecraftJava == 0 {
 		// The Java major only decides which runtime the launch picks; when the
 		// catalog cannot answer, the launch uses the java on PATH.
@@ -498,4 +504,80 @@ func minecraftOnlineMode(inst instance.Instance) string {
 		return "yes"
 	}
 	return "no"
+}
+
+// lobbyScanFolder reads a folder of mods for the lobby.
+func lobbyScanFolder(folder, game, loader string) (tui.FolderReport, error) {
+	mods, err := minecraft.ScanDir(folder)
+	if err != nil {
+		return tui.FolderReport{}, err
+	}
+
+	note := ""
+	if _, err := minecraft.Identify(context.Background(), mods, minecraft.NewModrinth()); err != nil {
+		note = "Modrinth was not reachable; the sides come from the jars"
+	}
+
+	target := minecraft.Target{Game: game, Loader: loader}
+	rows := make([][2]string, 0, len(mods))
+	blocked := 0
+	for _, mod := range mods {
+		side, _ := mod.Sides()
+		status := "ok"
+		if target.Game != "" {
+			for _, issue := range mod.Check(target) {
+				if issue.Fatal {
+					blocked++
+					status = issue.Text
+					break
+				}
+			}
+		}
+		if mod.Problem != "" && status == "ok" {
+			status = mod.Problem
+		}
+		rows = append(rows, [2]string{mod.Name, side + " · " + status})
+	}
+
+	if target.Game != "" {
+		if blocked > 0 {
+			note = fmt.Sprintf("checked against Minecraft %s: %d of %d mods cannot run. %s",
+				target.Game, blocked, len(mods), note)
+		} else {
+			note = fmt.Sprintf("checked against Minecraft %s: no blockers in %d mods. %s",
+				target.Game, len(mods), note)
+		}
+	}
+	return tui.FolderReport{Rows: rows, Footer: strings.TrimSpace(note)}, nil
+}
+
+// lobbyPackFolder writes a pack from the lobby.
+func lobbyPackFolder(settings tui.PackSettings) (string, error) {
+	mods, err := minecraft.ScanDir(settings.Folder)
+	if err != nil {
+		return "", err
+	}
+	if _, err := minecraft.Identify(context.Background(), mods, minecraft.NewModrinth()); err != nil {
+		// The pack still works: every jar travels inside it.
+		_ = err
+	}
+
+	selected := minecraft.SelectMods(mods, settings.Include, false)
+	result, err := minecraft.BuildPack(minecraft.PackRequest{
+		Name:    settings.Name,
+		Game:    settings.Game,
+		Loader:  settings.Loader,
+		Format:  settings.Format,
+		Include: settings.Include,
+		Folder:  settings.Folder,
+		OutDir:  settings.Out,
+		Mods:    mods,
+	})
+	if err != nil {
+		return "", err
+	}
+	if skipped := len(mods) - len(selected); skipped > 0 {
+		return fmt.Sprintf("%s (%d mods, %d left out)", result.Path, result.Mods, skipped), nil
+	}
+	return fmt.Sprintf("%s (%d mods)", result.Path, result.Mods), nil
 }
