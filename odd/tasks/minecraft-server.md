@@ -53,18 +53,19 @@ Delivery: work-unit commits on the existing branch; PR #18 already open.
 
 | ID | Task | Specs | Route | Status | Commit |
 | --- | --- | --- | --- | --- | --- |
-| T1 | Minecraft settings in `config` and the instance properties map | S1, S2 | inline | done | pending |
-| T2 | Lobby settings rows for Minecraft | S3 | inline | done | pending |
-| T3 | Whitelist and ops files with the mode-correct UUID | S4, S5, S6 | inline | done | pending |
-| T4 | `whitelist` and `ops` commands | S4, S5 | inline | done | pending |
-| T5 | Lobby Players screen | S7 | inline | done | pending |
-| T6 | Pre-update archive without `libraries/` and `.fabric/` | S8 | inline | done | pending |
-| T7 | Pack in both formats | S9 | inline | done | pending |
-| T8 | `.mrpack` import | S10, S11 | inline | done | pending |
-| T9 | Docs | S12 | inline | done | pending |
+| T1 | Minecraft settings in `config` and the instance properties map | S1, S2 | inline | done | 46a5591 |
+| T2 | Lobby settings rows for Minecraft | S3 | inline | done | 46a5591 |
+| T3 | Whitelist and ops files with the mode-correct UUID | S4, S5, S6 | inline | done | 46a5591 |
+| T4 | `whitelist` and `ops` commands | S4, S5 | inline | done | 46a5591 |
+| T5 | Lobby Players screen | S7 | inline | done | 46a5591 |
+| T6 | Pre-update archive without `libraries/` and `.fabric/` | S8 | inline | done | 46a5591 |
+| T7 | Pack in both formats | S9 | inline | done | 46a5591 |
+| T8 | `.mrpack` import | S10, S11 | inline | done | 46a5591 |
+| T9 | Docs | S12 | inline | done | 46a5591 |
 
 ## Log
 
+- L9. The whole batch landed in 46a5591; the race suite is green and the native assessment is recorded below.
 - L3. T1 and T2 done and run live: `config srv --max-players 7 --online-mode=false --property
   motd=Servidor de amigos --property view-distance=8` printed the new rows, and the next start wrote
   `max-players=7`, `online-mode=false`, `motd=Servidor de amigos` and `view-distance=8` into
