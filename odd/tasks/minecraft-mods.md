@@ -64,13 +64,41 @@ boundaries recorded here are the future chain.
 | ID | Task | Specs | Route | Status | Commit |
 | --- | --- | --- | --- | --- | --- |
 | T1 | Provider interface and the Modrinth client: search, project, versions, download | S1, S2, S3, S13 | inline | done | 8d9a70e |
-| T2 | Minecraft mod manager: list, install with dependencies, replace, remove | S4, S5, S6, S7, S9, S10 | inline | pending | |
-| T3 | CLI: list, add, remove, search for Minecraft through the generic commands | S8, S9, S10, S11 | inline | pending | |
-| T4 | Lobby: Minecraft mods screen with list, add, search and remove | S12 | inline | pending | |
-| T5 | Docs: design contract and the manual's Minecraft section | S14 | inline | pending | |
+| T2 | Minecraft mod manager: list, install with dependencies, replace, remove | S4, S5, S6, S7, S9, S10 | inline | done | pending |
+| T3 | CLI: list, add, remove, search for Minecraft through the generic commands | S8, S9, S10, S11 | inline | done | pending |
+| T4 | Lobby: Minecraft mods screen with list, add, search and remove | S12 | inline | done | pending |
+| T5 | Docs: design contract and the manual's Minecraft section | S14 | inline | done | pending |
 | T6 | Live verification against the public API and a real server instance | S2, S3, S4, S5, S6 | inline | pending | |
 
 ## Log
+
+- L5. T2 done. The manager keeps jars in `<datadir>/mods`, reads the folder once, installs required
+  projects before the mod that asks for them, refuses a client-only project, replaces the older jar
+  of the same id or project only after the new one is verified, and removes one jar by file name,
+  mod id, slug or project URL. Local jars go through the same placement. Unit tests cover the
+  dependency install, the client-only refusal, the replacement, the local jar, the missing
+  dependency status, the three removal references and a server without a loader.
+- L6. Live API check found two shapes the docs do not spell out: a project and a search hit carry
+  `environment` as a **list** while a version carries a **string**, and `fabric.mod.json` may declare
+  `depends`/`breaks` as an array of ranges. Both were real: the search failed to decode, and JEI's
+  own jar failed to decode because of `"breaks": {"mezz_config_gui": [...]}`. Fixed with a list-aware
+  side mapping and a `versionRanges` decoder that joins alternatives with `||`; `satisfies` now
+  evaluates them.
+- L7. Live check, Fabric 1.20.1: `mods search mcf jei` lists JEI and marks client-only hits; `mods
+  add mcf jei` installed the newest release plus Fabric API and MezzConfig; `mods add mcf jei
+  --version 15.75.0.244` replaced the jar and kept the same dependencies; `mods add mcf sodium` was
+  refused as client-only; `mods add mcf rei` installed Cloth Config, Fabric API and Architectury,
+  and `mods remove mcf rei` removed the jar by slug although its mod id is `roughlyenoughitems`.
+  `mods list --offline` reads the jars without Modrinth.
+- L8. Live check, Forge 1.20.1 with build 47.2.0: `mods add mcf2 jei` installed the Forge jar, and
+  `mods add mcf2 fabric-api` was refused because the project publishes no Forge build. A pinned beta
+  root may require a beta-only library: refusing the dependency would make the mod impossible, so a
+  required dependency takes its newest build even when it is not a release.
+- L9. T3 and T4 done. `mods list|add|remove|search` branch on `game.ModManager`, so the id-list
+  games keep their old path, and the lobby renders the jar table with `a`, `s` and `d` through the
+  same helpers. The search results screen opens on top of the query form and closes both, returning
+  to a reloaded list. CLI tests create the instance on disk and exercise a local jar, so they never
+  touch the network. Full race suite green.
 
 - L4. T1 done: `Source` (Search, Release, Download) in `modsource.go`, the Modrinth client in
   `modrinth_source.go`, and a verified atomic download shared with the installer's hash rule. The

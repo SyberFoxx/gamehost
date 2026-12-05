@@ -86,6 +86,7 @@ func lobbyBackend() tui.Backend {
 			List:   lobbyMods,
 			Add:    lobbyModAdd,
 			Remove: lobbyModRemove,
+			Search: lobbyModSearch,
 		},
 		Service: tui.ServiceBackend{
 			Status:    lobbyServiceStatus,

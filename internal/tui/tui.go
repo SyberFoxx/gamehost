@@ -180,13 +180,37 @@ type FileBackend struct {
 type Mods struct {
 	Workshop []string
 	Enabled  []string
+	// Folder says the game loads jars from a mods folder instead of an id list.
+	Folder bool
+	// Files lists those jars, empty for the id-list games.
+	Files []ModFile
 }
 
-// ModsBackend manages the mod list of a server that loads mods from a file.
+// ModFile is one jar a folder-based game loads.
+type ModFile struct {
+	File    string
+	ID      string
+	Name    string
+	Version string
+	Side    string
+	Status  string
+}
+
+// ModChoice is one hit of an index search.
+type ModChoice struct {
+	Slug      string
+	Name      string
+	Side      string
+	Downloads int64
+}
+
+// ModsBackend manages the mod list of a server that loads mods from a file or
+// from a folder of jars.
 type ModsBackend struct {
 	List   func(name string) (Mods, error)
-	Add    func(name, id string, workshop bool) (string, error)
-	Remove func(name, id string, workshop bool) (string, error)
+	Add    func(name, ref, version string, workshop bool) (string, error)
+	Remove func(name, ref string, workshop bool) (string, error)
+	Search func(name, query string) ([]ModChoice, error)
 }
 
 // AdminBackend manages the server's admin list.
@@ -259,6 +283,7 @@ func (b Backend) validate() error {
 	need("Mods.List", b.Mods.List != nil)
 	need("Mods.Add", b.Mods.Add != nil)
 	need("Mods.Remove", b.Mods.Remove != nil)
+	need("Mods.Search", b.Mods.Search != nil)
 	need("Service.Status", b.Service.Status != nil)
 	need("Service.Install", b.Service.Install != nil)
 	need("Service.Uninstall", b.Service.Uninstall != nil)

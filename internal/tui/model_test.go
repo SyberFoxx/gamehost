@@ -208,13 +208,17 @@ func (f *fake) backend() Backend {
 				f.record("mods " + name)
 				return Mods{}, f.err
 			},
-			Add: func(name, id string, workshop bool) (string, error) {
-				f.record("mod add " + name + " " + id)
+			Add: func(name, ref, _ string, workshop bool) (string, error) {
+				f.record("mod add " + name + " " + ref)
 				return "added", f.err
 			},
-			Remove: func(name, id string, workshop bool) (string, error) {
-				f.record("mod remove " + name + " " + id)
+			Remove: func(name, ref string, workshop bool) (string, error) {
+				f.record("mod remove " + name + " " + ref)
 				return "removed", f.err
+			},
+			Search: func(name, query string) ([]ModChoice, error) {
+				f.record("mod search " + name + " " + query)
+				return nil, f.err
 			},
 		},
 		Admins: AdminBackend{
@@ -1115,5 +1119,79 @@ func TestBackupsShowsTheSchedule(t *testing.T) {
 	_, cmd := screen.Update(press("e"))
 	if cmd == nil {
 		t.Fatalf("e produced no command")
+	}
+}
+
+// covers the jar table of a folder-based game and its keys
+func TestModsFolderView(t *testing.T) {
+	t.Parallel()
+
+	m := newMods(context.Background(), ModsBackend{}, Item{Name: "mc"}).(*mods)
+	m.Update(modsMsg{list: Mods{Folder: true, Files: []ModFile{
+		{File: "jei.jar", ID: "jei", Version: "1.0.0", Side: "both", Status: "ok"},
+	}}})
+
+	view := m.View(120, 40)
+	for _, want := range []string{"file  version", "jei.jar", "1.0.0", "both", "ok", "search"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("mods view is missing %q:\n%s", want, view)
+		}
+	}
+}
+
+// covers the two-field add form of a folder-based game
+func TestModsFolderAddAsksVersion(t *testing.T) {
+	t.Parallel()
+
+	m := newMods(context.Background(), ModsBackend{}, Item{Name: "mc"}).(*mods)
+	m.Update(modsMsg{list: Mods{Folder: true}})
+
+	msg := m.key(press("a"))()
+	push, ok := msg.(pushMsg)
+	if !ok {
+		t.Fatalf("a did not push a form: %T", msg)
+	}
+	form, ok := push.screen.(*form)
+	if !ok {
+		t.Fatalf("pushed %T, want a form", push.screen)
+	}
+	if len(form.fields) != 2 {
+		t.Errorf("fields = %d, want a ref and a version", len(form.fields))
+	}
+}
+
+// covers installing the selected search hit
+func TestModSearchInstallsSelected(t *testing.T) {
+	t.Parallel()
+
+	var added string
+	backend := ModsBackend{
+		Add: func(_, ref, version string, _ bool) (string, error) {
+			added = ref + "@" + version
+			return "added " + ref, nil
+		},
+	}
+	s := newModSearch(context.Background(), backend, Item{Name: "mc"}, "jei",
+		[]ModChoice{{Slug: "jei", Name: "Just Enough Items", Side: "both"}}).(*modSearch)
+
+	_, cmd := s.Update(press("enter"))
+	confirm, ok := cmd().(confirmMsg)
+	if !ok {
+		t.Fatal("enter did not ask for confirmation")
+	}
+	install, ok := confirm.yes().(installSearchMsg)
+	if !ok {
+		t.Fatalf("confirm produced %T", confirm.yes())
+	}
+	_, cmd = s.Update(install)
+	done, ok := cmd().(installedSearchMsg)
+	if !ok {
+		t.Fatalf("install produced %T", done)
+	}
+	if done.err != nil {
+		t.Fatalf("install error = %v", done.err)
+	}
+	if added != "jei@" {
+		t.Errorf("added = %q, want the slug with no version pin", added)
 	}
 }

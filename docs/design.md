@@ -265,6 +265,49 @@ version scheme changed since the driver was first planned:
   form submit may push a screen, so the scan report and the pack review open on top of the form the
   player used and esc returns to it. The review names how many mods have no side, `u` decides, and
   only `enter` writes; it then reports the mods carried, the jars embedded and the ones left out.
+- A server that loads mods from a folder keeps its jars in `<datadir>/mods`, because the launch runs
+  with the data directory as working directory. `game.ModManager` is the contract the CLI and the
+  lobby assert: installed jars with their status, install (which also installs the required
+  projects) and remove. The older `game.ModStore` stays for the games whose server reads an id list.
+- The index is a three-method `Source` seam inside the Minecraft driver: search, resolve one
+  release, download one file. Modrinth implements it. A CurseForge provider was deliberately left
+  out of this change: its API needs a per-user, non-transferable key, its CDN now rejects direct
+  downloads without that key, and its authors can forbid third-party distribution, so it is a later
+  provider rather than a rewrite of the commands.
+- A search is filtered by facets the server already answers: `project_type:mod`, the instance's
+  Minecraft version and its loader (`fabric`, `forge`, `neoforge`). A vanilla or Paper server has no
+  loader and the command refuses with that sentence instead of failing later.
+- Version choice takes the newest `release` by publication date. A project that only publishes a
+  beta or an alpha is refused, naming the channel and the newest build, because a server should not
+  silently run an unstable jar; `--version` pins an exact `version_number`. A required dependency is
+  different: the chosen mod explicitly needs it, so the manager takes its newest build even when
+  that build is a beta, or the mod would be impossible to install. The returned loaders and game
+  versions are checked again locally, so a stale cache cannot install the wrong one.
+- The side decides whether the jar goes in at all: `client_only`, `client_only_server_optional` and
+  `singleplayer_only` are refused, the server variants are accepted, and `unknown` is installed with
+  a note. A project and a search hit carry `environment` as a list, a version carries one string;
+  the legacy `client_side`/`server_side` pair is the fallback for an older response.
+- Required dependencies are installed recursively, depth-first, before the mod that asks for them;
+  `optional` is reported, `incompatible` is a refusal and `embedded` is skipped. A visited set makes
+  a cycle terminate and one add is capped at 64 downloads. The download is checked against the
+  sha512 Modrinth publishes and renamed only after it matches, so a broken dependency never replaces
+  a working jar.
+- A `fabric.mod.json` may declare a dependency or a break as one range or as a list of
+  alternatives. The scan joins the list with `||`, and `satisfies` now evaluates the alternatives
+  left to right, so a jar such as JEI, whose `breaks` names `mezz_config_gui`, is read instead of
+  failing the whole manifest.
+- A second add of the same project replaces it in one step: the new jar is downloaded and verified
+  under a staging name first, then renamed into place, and only then are the older jars of the same
+  mod id (or the same Modrinth project) removed. A local jar goes through the same placement, so the
+  offline path and the index path cannot disagree about duplicates.
+- `mods remove` accepts a file name, a mod id, a Modrinth slug or a project URL, removes exactly one
+  jar and requires a stopped server, like every other game's mod command. `mods list` prints the
+  file, id, name, version, side and the first blocker (`missing: <id>`, the loader or game
+  mismatch, the Java requirement); `--offline` skips Modrinth and leaves the side as `unknown`.
+- The lobby renders the same table and calls the same helpers: `a` opens a form with the reference
+  and an optional version, `s` searches and installs the selected hit, `d` confirms the selected
+  jar. The results screen pushes on top of the query form and closes both on success, so the list is
+  visible again and reloaded.
 - NeoForge and Forge install through their own installer, run once as
   `java -jar <installer> --installServer .`: it writes `libraries/`, `run.sh`, `run.bat` and
   `user_jvm_args.txt`, and the launch is `java <heap> @user_jvm_args.txt @<args file> nogui`. Those

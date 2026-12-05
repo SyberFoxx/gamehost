@@ -83,9 +83,12 @@ admin subcommands:
   admin remove <name> <id>
 
 mods subcommands:
-  mods list <name>
-  mods add <name> <id> [--workshop]
-  mods remove <name> <id> [--workshop]
+  mods list <name> [--offline]          (minecraft lists the jars it loads)
+  mods add <name> <id> [--workshop]     (steam workshop games)
+  mods add <name> <slug|url|jar> [--version V]   (minecraft)
+  mods remove <name> <id> [--workshop]  (steam workshop games)
+  mods remove <name> <file|id|slug>     (minecraft)
+  mods search <name> <query> [--limit N]         (minecraft)
   mods scan <folder> [--mc-version 26.3] [--mc-publisher neoforge] [--loader 26.3.0.119] [--java 25]
   mods pack <folder> --out <dir> [--mc-publisher forge] [--loader 66.1.9] [--format zip|mrpack]
                      [--include all|server|client]

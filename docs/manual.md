@@ -216,6 +216,54 @@ gamehost start zomboid --detach
 del archivo no se toca. Hacen falta con el servidor parado porque el ini pertenece al servidor. En
 el TUI, la pantalla `Mods` ofrece lo mismo con `a`, `w` y `d`.
 
+### Minecraft
+
+Minecraft no se instala con SteamCMD: `gamehost` baja el servidor de Mojang, Paper o el loader que
+elijas. Al crear la instancia elegís la versión de Minecraft y si el servidor lleva mods:
+
+```bash
+gamehost create mi-mundo --game minecraft --mc-version 1.21.4 --mc-publisher fabric
+gamehost create mi-mundo --game minecraft --mc-version 1.20.1 --mc-publisher forge --mc-loader 47.3.0
+gamehost create mi-mundo --game minecraft --mc-version 1.21.4 --mc-publisher vanilla
+```
+
+`--mc-publisher` acepta `vanilla`, `paper`, `fabric`, `neoforge` y `forge`. Solo los tres últimos
+llevan mods; Paper lleva plugins, no mods. Si no fijás `--mc-loader`, se usa el build recomendado
+(Forge) o el último estable (Fabric y NeoForge); el valor se valida contra los builds publicados.
+
+El EULA siempre se muestra y su respuesta por defecto es sí, porque el servidor no arranca sin él.
+`online-mode` también se pregunta: con `--online-mode=false` dejás entrar clientes sin cuenta, algo
+que solo tiene sentido si el servidor no está expuesto a internet. El arranque es
+`gamehost start mi-mundo --detach`; `gamehost show mi-mundo` imprime las rutas de archivos y datos.
+
+Para jugar con amigos detrás de CGNAT usá ZeroTier: todos entran a la misma red y se conectan a la
+IP de ZeroTier del host. Dejá `server-ip` vacío; el servidor escucha en todas las interfaces.
+
+Mods (solo Fabric, Forge y NeoForge):
+
+```bash
+gamehost mods search mi-mundo jei            # qué hay para tu versión y loader
+gamehost mods add mi-mundo jei               # baja el último release y sus dependencias
+gamehost mods add mi-mundo ./mi-mod.jar      # un jar que ya tenés
+gamehost mods add mi-mundo jei --version 15.2.0.27
+gamehost mods list mi-mundo                  # archivo, id, versión, lado y estado
+gamehost mods remove mi-mundo jei.jar
+```
+
+`mods add` y `mods remove` piden el servidor parado. Un mod solo de cliente se rechaza con un
+mensaje; uno que no declara lado se instala con aviso. `mods list --offline` no consulta Modrinth y
+deja el lado como `unknown` en vez de inventarlo. En el TUI, la pantalla `Mods` muestra la misma
+tabla: `a` agrega, `s` busca e instala y `d` borra el jar seleccionado.
+
+Para pasarle el modpack a un amigo:
+
+```bash
+gamehost mods pack ./mods --out ./pack --mc-version 1.20.1 --mc-publisher forge --loader 47.3.0
+```
+
+Genera un `.zip` (jars adentro, instalación manual) o un `.mrpack` (importable en Prism, ATLauncher
+o Modrinth App). No es universal: MultiMC, CurseForge y el launcher oficial no leen `.mrpack`.
+
 ## 5. Qué es un shard y por qué existe
 
 Un **shard** es una copia del mundo que corre en su propio proceso. Don't Starve Together separa
