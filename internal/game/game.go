@@ -82,6 +82,50 @@ type ModStore interface {
 	SaveMods(inst instance.Instance, mods Mods) error
 }
 
+// ModFile is one jar a file-based mod game loads.
+type ModFile struct {
+	File    string
+	ID      string
+	Name    string
+	Version string
+	// Side is client, server, both or unknown.
+	Side string
+	// Status is "ok" or the first blocker the scanner reports.
+	Status string
+}
+
+// ModInstall reports what one add did.
+type ModInstall struct {
+	File         string
+	Name         string
+	Version      string
+	Dependencies []string
+	Replaced     []string
+	// Note carries an honest caveat, such as an unknown side.
+	Note string
+}
+
+// ModChoice is one hit of a mod index search.
+type ModChoice struct {
+	Slug      string
+	Name      string
+	Side      string
+	Downloads int64
+}
+
+// ModManager manages the jars a server loads from a folder. The games whose
+// server reads an id list implement ModStore instead.
+type ModManager interface {
+	InstalledMods(ctx context.Context, inst instance.Instance, offline bool) ([]ModFile, error)
+	InstallMod(ctx context.Context, inst instance.Instance, ref, version string) (ModInstall, error)
+	RemoveMod(ctx context.Context, inst instance.Instance, ref string, offline bool) (string, error)
+}
+
+// ModFinder searches the index for the mods this server can run.
+type ModFinder interface {
+	FindMods(ctx context.Context, inst instance.Instance, query string, limit int) ([]ModChoice, error)
+}
+
 // WorldResetter can discard a game's generated world data so the next start
 // creates a new world from the generation settings the player already owns.
 type WorldResetter interface {

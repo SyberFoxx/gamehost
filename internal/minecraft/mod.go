@@ -199,15 +199,46 @@ func readEntryLimit(file *zip.File, limit int64) ([]byte, error) {
 }
 
 // DecodeMod parses one fabric.mod.json body.
+// versionRanges is one range or a list of alternatives, which is what
+// fabric.mod.json allows for every dependency map.
+type versionRanges []string
+
+// UnmarshalJSON accepts a string or an array of strings.
+func (r *versionRanges) UnmarshalJSON(body []byte) error {
+	var one string
+	if err := json.Unmarshal(body, &one); err == nil {
+		*r = versionRanges{one}
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(body, &many); err != nil {
+		return fmt.Errorf("a version range must be a string or a list of strings")
+	}
+	*r = many
+	return nil
+}
+
+// flattenRanges joins the alternatives the loader allows into one predicate.
+func flattenRanges(in map[string]versionRanges) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for id, ranges := range in {
+		out[id] = strings.Join(ranges, " || ")
+	}
+	return out
+}
+
 func DecodeMod(body []byte) (Mod, error) {
 	var doc struct {
 		ID          string                     `json:"id"`
 		Name        string                     `json:"name"`
 		Version     string                     `json:"version"`
 		Environment string                     `json:"environment"`
-		Depends     map[string]string          `json:"depends"`
-		Breaks      map[string]string          `json:"breaks"`
-		Conflicts   map[string]string          `json:"conflicts"`
+		Depends     map[string]versionRanges   `json:"depends"`
+		Breaks      map[string]versionRanges   `json:"breaks"`
+		Conflicts   map[string]versionRanges   `json:"conflicts"`
 		Entrypoints map[string]json.RawMessage `json:"entrypoints"`
 		Provides    []providedID               `json:"provides"`
 		Jars        []struct {
@@ -227,9 +258,9 @@ func DecodeMod(body []byte) (Mod, error) {
 		Version:     doc.Version,
 		Loader:      LoaderFabric,
 		Environment: doc.Environment,
-		Depends:     doc.Depends,
-		Breaks:      doc.Breaks,
-		Conflicts:   doc.Conflicts,
+		Depends:     flattenRanges(doc.Depends),
+		Breaks:      flattenRanges(doc.Breaks),
+		Conflicts:   flattenRanges(doc.Conflicts),
 	}
 	if mod.Name == "" {
 		mod.Name = mod.ID
@@ -410,8 +441,14 @@ func hashFile(path string) (string, error) {
 	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
-// Identify fills the remote data of every jar Modrinth knows.
-func Identify(ctx context.Context, mods []Mod, index Modrinth) (int, error) {
+// ModIndex is the hash lookup the scan uses. Modrinth implements it; a later
+// provider can join without the scan changing.
+type ModIndex interface {
+	Lookup(ctx context.Context, hashes []string) (map[string]Remote, error)
+}
+
+// Identify fills the remote data of every jar the index knows.
+func Identify(ctx context.Context, mods []Mod, index ModIndex) (int, error) {
 	hashes := make([]string, 0, len(mods))
 	for _, mod := range mods {
 		if mod.SHA512 != "" {

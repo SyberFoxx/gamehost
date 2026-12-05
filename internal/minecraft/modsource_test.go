@@ -53,7 +53,7 @@ func TestModrinthSearch(t *testing.T) {
 	get := func(_ context.Context, target string) ([]byte, error) {
 		asked = target
 		return []byte(`{"hits":[
-			{"project_id":"P1","slug":"jei","title":"Just Enough Items","downloads":10,"environment":"client_and_server"},
+			{"project_id":"P1","slug":"jei","title":"Just Enough Items","downloads":10,"environment":["client_and_server"]},
 			{"project_id":"P2","slug":"sodium","title":"Sodium","downloads":9,"client_side":"required","server_side":"unsupported"},
 			{"project_id":"P3","slug":"mystery","title":"Mystery","downloads":8}
 		]}`), nil
@@ -87,7 +87,7 @@ func TestModrinthSearch(t *testing.T) {
 	}
 }
 
-const jeiProject = `{"id":"P1","slug":"jei","title":"Just Enough Items","environment":"client_and_server"}`
+const jeiProject = `{"id":"P1","slug":"jei","title":"Just Enough Items","environment":["client_and_server"]}`
 
 const jeiVersions = `[
 	{"id":"V1","project_id":"P1","name":"JEI 1.0","version_number":"1.0.0","version_type":"release","date_published":"2024-01-01T00:00:00Z","environment":"client_and_server","loaders":["forge"],"game_versions":["1.20.1"],

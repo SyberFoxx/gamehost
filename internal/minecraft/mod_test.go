@@ -403,3 +403,51 @@ func TestMissingReadsNestedModules(t *testing.T) {
 		t.Errorf("missing = %v, want none: the bundle ships that module", got)
 	}
 }
+
+// covers a fabric.mod.json whose ranges are arrays
+func TestDecodeModArrayRanges(t *testing.T) {
+	t.Parallel()
+
+	body := []byte(`{
+		"schemaVersion": 1,
+		"id": "jei",
+		"version": "15.75.0",
+		"environment": "both",
+		"depends": {"minecraft": "1.20.1", "fabric-api": ["<0.90", ">=0.92"]},
+		"breaks": {"mezz_config_gui": ["<0.7.1"]}
+	}`)
+	mod, err := DecodeMod(body)
+	if err != nil {
+		t.Fatalf("DecodeMod() error = %v", err)
+	}
+	if got := mod.Depends["fabric-api"]; got != "<0.90 || >=0.92" {
+		t.Errorf("fabric-api range = %q", got)
+	}
+	if got := mod.Breaks["mezz_config_gui"]; got != "<0.7.1" {
+		t.Errorf("breaks range = %q", got)
+	}
+	if issues := mod.Check(Target{Game: "1.20.1"}); len(issues) != 0 {
+		t.Errorf("issues = %v", issues)
+	}
+}
+
+// covers the alternatives an array range joins
+func TestSatisfiesAlternatives(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		predicate string
+		version   string
+		want      bool
+	}{
+		{">=1.0 || <0.5", "1.2", true},
+		{">=1.0 || <0.5", "0.4", true},
+		{">=1.0 || <0.5", "0.7", false},
+		{">=0.92 || <0.90", "0.95", true},
+	}
+	for _, c := range cases {
+		if got := satisfies(c.predicate, c.version); got != c.want {
+			t.Errorf("satisfies(%q, %q) = %v, want %v", c.predicate, c.version, got, c.want)
+		}
+	}
+}

@@ -25,11 +25,13 @@ const (
 )
 
 // Filter is the Minecraft version and loader a mod has to match. Version pins
-// an exact version_number; empty takes the newest release.
+// an exact version_number; empty takes the newest release. Any accepts a beta
+// or alpha when a pinned or required mod only ships those.
 type Filter struct {
 	Game    string
 	Loader  string
 	Version string
+	Any     bool
 }
 
 // Choice is one search hit.
@@ -90,6 +92,29 @@ func projectRef(ref string) string {
 		return parts[len(parts)-1]
 	}
 	return ref
+}
+
+// sideOfEnvironments combines the modern environment list into one side. The
+// project and search records carry a list; a version carries one string.
+func sideOfEnvironments(environments []string) (string, bool) {
+	side := ""
+	for _, environment := range environments {
+		found, ok := sideOfEnvironment(environment)
+		if !ok {
+			continue
+		}
+		switch {
+		case side == "":
+			side = found
+		case side == found:
+		default:
+			side = SideBoth
+		}
+	}
+	if side == "" {
+		return SideUnknown, false
+	}
+	return side, true
 }
 
 // sideOfEnvironment turns the modern environment field into one side.

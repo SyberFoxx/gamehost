@@ -19,7 +19,10 @@ const eulaHeader = "#By changing the setting below to TRUE you are indicating yo
 
 // Runner is the launch, the startup files and the world reset of a Java server.
 // The optional behaviours hang off it because the registry asserts them there.
-type Runner struct{}
+type Runner struct {
+	// Source is the mod index; nil uses the public Modrinth.
+	Source Source
+}
 
 // Launch starts the server jar with the Java the release needs.
 func (Runner) Launch(inst instance.Instance) (game.Launch, error) {

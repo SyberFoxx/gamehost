@@ -19,12 +19,12 @@ func (f openerFunc) Open(ctx context.Context, url string) (io.ReadCloser, error)
 
 // modrinthProject is the project record the client reads.
 type modrinthProject struct {
-	ID          string `json:"id"`
-	Slug        string `json:"slug"`
-	Title       string `json:"title"`
-	Environment string `json:"environment"`
-	ClientSide  string `json:"client_side"`
-	ServerSide  string `json:"server_side"`
+	ID          string   `json:"id"`
+	Slug        string   `json:"slug"`
+	Title       string   `json:"title"`
+	Environment []string `json:"environment"`
+	ClientSide  string   `json:"client_side"`
+	ServerSide  string   `json:"server_side"`
 }
 
 // modrinthFile is one downloadable file of a version.
@@ -83,12 +83,12 @@ func (m Modrinth) Search(ctx context.Context, query string, filter Filter, limit
 	}
 	var found struct {
 		Hits []struct {
-			Slug        string `json:"slug"`
-			Title       string `json:"title"`
-			Downloads   int64  `json:"downloads"`
-			Environment string `json:"environment"`
-			ClientSide  string `json:"client_side"`
-			ServerSide  string `json:"server_side"`
+			Slug        string   `json:"slug"`
+			Title       string   `json:"title"`
+			Downloads   int64    `json:"downloads"`
+			Environment []string `json:"environment"`
+			ClientSide  string   `json:"client_side"`
+			ServerSide  string   `json:"server_side"`
 		} `json:"hits"`
 	}
 	if err := json.Unmarshal(answer, &found); err != nil {
@@ -97,7 +97,7 @@ func (m Modrinth) Search(ctx context.Context, query string, filter Filter, limit
 
 	choices := make([]Choice, 0, len(found.Hits))
 	for _, hit := range found.Hits {
-		side, ok := sideOfEnvironment(hit.Environment)
+		side, ok := sideOfEnvironments(hit.Environment)
 		if !ok {
 			side, ok = sideOfRemote(Remote{ClientSide: hit.ClientSide, ServerSide: hit.ServerSide})
 		}
@@ -240,6 +240,9 @@ func chooseVersion(versions []modrinthVersion, filter Filter) (modrinthVersion, 
 	if newest.ID != "" {
 		return newest, nil
 	}
+	if filter.Any && newestAny.ID != "" {
+		return newestAny, nil
+	}
 	if len(versions) == 0 {
 		return modrinthVersion{}, fmt.Errorf("has no version for Minecraft %s on %s: %w",
 			filter.Game, filter.Loader, ErrNoRelease)
@@ -272,7 +275,7 @@ func releaseSide(version modrinthVersion, project modrinthProject) (string, bool
 	if side, ok := sideOfEnvironment(version.Environment); ok {
 		return side, true
 	}
-	if side, ok := sideOfEnvironment(project.Environment); ok {
+	if side, ok := sideOfEnvironments(project.Environment); ok {
 		return side, true
 	}
 	if side, ok := sideOfRemote(Remote{ClientSide: project.ClientSide, ServerSide: project.ServerSide}); ok {
