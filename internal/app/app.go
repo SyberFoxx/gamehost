@@ -47,6 +47,8 @@ const usage = `usage: gamehost <command> [flags] [name]
 
 commands:
   admin     list, add or remove admins of an instance
+  whitelist list, add or remove whitelisted players, or turn the whitelist on
+  ops       list, add or remove server operators
   backup    archive the world data of an instance
   config    change or print the settings of an instance
   create    create a server instance
@@ -90,6 +92,7 @@ mods subcommands:
   mods remove <name> <file|id|slug>     (minecraft)
   mods search <name> <query> [--limit N]         (minecraft)
   mods outdated <name>                           (minecraft)
+  mods import <name> <pack.mrpack>               (minecraft)
   mods scan <folder> [--mc-version 26.3] [--mc-publisher neoforge] [--loader 26.3.0.119] [--java 25]
   mods pack <folder> --out <dir> [--mc-publisher forge] [--loader 66.1.9] [--format zip|mrpack]
                      [--include all|server|client]
@@ -147,6 +150,10 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return runWorld(args[1:], stdout, stderr)
 	case "admin":
 		return runAdmin(args[1:], stdout, stderr)
+	case "whitelist":
+		return runWhitelist(ctx, args[1:], stdout, stderr)
+	case "ops":
+		return runOps(ctx, args[1:], stdout, stderr)
 	case "start":
 		return runStart(ctx, args[1:], stdout, stderr)
 	case "__supervise":

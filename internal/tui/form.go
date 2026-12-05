@@ -617,6 +617,10 @@ func settingsFrom(values map[string]string) Settings {
 		MinecraftLoader:    values["mc-loader"],
 		EULA:               values["eula"],
 		OnlineMode:         values["online-mode"],
+		Motd:               values["motd"],
+		Difficulty:         values["difficulty"],
+		ViewDistance:       values["view-distance"],
+		SimulationDistance: values["simulation-distance"],
 		BackupEvery:        values["backup-every"],
 		BackupKeep:         values["backup-keep"],
 	}
@@ -637,6 +641,15 @@ func whenModLoader(values map[string]string) bool {
 
 // playerHint states the limit each driver enforces.
 const playerHint = "1-8 (Core Keeper), 1-100 (Project Zomboid), 1-64 (Don't Starve Together)"
+
+// difficultyChoices are the Minecraft difficulties; empty keeps the server's.
+var difficultyChoices = []choice{
+	{value: "", label: "server default"},
+	{value: "peaceful"},
+	{value: "easy"},
+	{value: "normal"},
+	{value: "hard"},
+}
 
 // modeChoices are the world modes the server accepts.
 var modeChoices = []choice{
@@ -746,23 +759,33 @@ func newSettingsForm(ctx context.Context, backend Backend, settings Settings) sc
 		textField("admin-password", "Admin password", "required on the first start", settings.AdminPassword),
 		textField("memory", "Memory", "JVM heap such as 4g; 8g is the server default", settings.Memory),
 		textField("autosave", "Autosave", "minutes between world saves; empty keeps the game default", settings.AutosaveMinutes),
+		choiceField("online-mode", "Premium accounts", "no lets cracked clients in", settings.OnlineMode, onlineModeChoices...),
+		textField("motd", "MOTD", "the line players see in the server list", settings.Motd),
+		choiceField("difficulty", "Difficulty", "", settings.Difficulty, difficultyChoices...),
+		textField("view-distance", "View distance", "3-32 chunks", settings.ViewDistance),
+		textField("simulation-distance", "Simulation distance", "3-32 chunks", settings.SimulationDistance),
 		textField("game-id", "Game ID", "empty generates one on the next start", settings.GameID),
 		textField("backup-every", "Backup every", "for example 24h; empty is off", settings.BackupEvery),
 		textField("backup-keep", "Backup keep", "archives to keep", settings.BackupKeep),
 	}
 
 	setWhen(fields, map[string]func(map[string]string) bool{
-		"seed":           whenGame(gameCoreKeeper),
-		"mode":           whenGame(gameCoreKeeper),
-		"password":       whenGame(gameCoreKeeper, gameProjectZomboid),
-		"game-id":        whenGame(gameCoreKeeper),
-		"network":        whenGame(gameDontStarveTogether),
-		"cluster-token":  whenOnlineCluster,
-		"caves":          whenGame(gameDontStarveTogether),
-		"udp":            whenGame(gameProjectZomboid),
-		"admin-password": whenGame(gameProjectZomboid),
-		"memory":         whenGame(gameProjectZomboid, gameMinecraft),
-		"autosave":       whenGame(gameProjectZomboid),
+		"seed":                whenGame(gameCoreKeeper),
+		"mode":                whenGame(gameCoreKeeper),
+		"password":            whenGame(gameCoreKeeper, gameProjectZomboid),
+		"game-id":             whenGame(gameCoreKeeper),
+		"network":             whenGame(gameDontStarveTogether),
+		"cluster-token":       whenOnlineCluster,
+		"caves":               whenGame(gameDontStarveTogether),
+		"udp":                 whenGame(gameProjectZomboid),
+		"admin-password":      whenGame(gameProjectZomboid),
+		"memory":              whenGame(gameProjectZomboid, gameMinecraft),
+		"online-mode":         whenGame(gameMinecraft),
+		"motd":                whenGame(gameMinecraft),
+		"difficulty":          whenGame(gameMinecraft),
+		"view-distance":       whenGame(gameMinecraft),
+		"simulation-distance": whenGame(gameMinecraft),
+		"autosave":            whenGame(gameProjectZomboid),
 	})
 
 	return &form{

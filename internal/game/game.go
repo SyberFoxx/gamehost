@@ -141,6 +141,41 @@ type ModUpdater interface {
 	OutdatedMods(ctx context.Context, inst instance.Instance) ([]ModUpdate, error)
 }
 
+// Player is one entry of a server's whitelist or ops file.
+type Player struct {
+	Name  string
+	UUID  string
+	Level int
+}
+
+// Players is the player lists a server owns.
+type Players struct {
+	Whitelist []Player
+	Ops       []Player
+	Enabled   bool
+}
+
+// PackImport reports what one .mrpack import did.
+type PackImport struct {
+	Installed []string
+	Skipped   []string
+	Failed    []string
+	Overrides []string
+	Notes     []string
+}
+
+// PackImporter installs the jars and overrides of one Modrinth pack.
+type PackImporter interface {
+	ImportPack(ctx context.Context, inst instance.Instance, path string) (PackImport, error)
+}
+
+// PlayerStore reads and writes the whitelist and ops lists of a server.
+type PlayerStore interface {
+	Players(inst instance.Instance) (Players, error)
+	AddPlayer(ctx context.Context, inst instance.Instance, list, name string, level int) (Player, error)
+	RemovePlayer(inst instance.Instance, list, name string) (bool, error)
+}
+
 // WorldResetter can discard a game's generated world data so the next start
 // creates a new world from the generation settings the player already owns.
 type WorldResetter interface {

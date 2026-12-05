@@ -12,6 +12,7 @@ import (
 const (
 	folderFormatZip    = "zip"
 	folderFormatMrpack = "mrpack"
+	folderFormatBoth   = "both"
 )
 
 // FolderBackend reads and packs a folder of mod jars. It is optional: a backend
@@ -37,6 +38,7 @@ type ScanSettings struct {
 // PackOutcome reports what a written pack contains.
 type PackOutcome struct {
 	Path     string
+	Paths    []string
 	Mods     int
 	Embedded int
 	LeftOut  int
@@ -167,7 +169,8 @@ func newPackForm(backend FolderBackend) screen {
 			choice{"client", "only the client side"}),
 		choiceField("format", "Format", "mrpack needs Prism, ATLauncher or the Modrinth app", folderFormatZip,
 			choice{folderFormatZip, "zip (the friend copies the jars)"},
-			choice{folderFormatMrpack, "mrpack (the launcher installs everything)"}),
+			choice{folderFormatMrpack, "mrpack (the launcher installs everything)"},
+			choice{folderFormatBoth, "both (a zip and an mrpack)"}),
 		choiceField("modrinth", "Modrinth", "an offline pack carries every jar inside", "yes",
 			choice{"yes", "check online"},
 			choice{"no", "offline, embed every jar"}),
@@ -219,6 +222,17 @@ type packReview struct {
 	lastWrite PackOutcome
 }
 
+// pathsOf lists the files a pack wrote, falling back to the single path.
+func pathsOf(outcome PackOutcome) []string {
+	if len(outcome.Paths) > 0 {
+		return outcome.Paths
+	}
+	if outcome.Path != "" {
+		return []string{outcome.Path}
+	}
+	return nil
+}
+
 // newPackReview returns the review of one pack.
 func newPackReview(backend FolderBackend, settings PackSettings, report FolderReport) *packReview {
 	return &packReview{backend: backend, settings: settings, report: report}
@@ -237,7 +251,7 @@ func (p *packReview) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 		p.written = true
 		p.lastWrite = msg.outcome
-		return p, report("wrote %s", msg.outcome.Path)
+		return p, report("wrote %s", strings.Join(pathsOf(msg.outcome), ", "))
 
 	case tea.KeyPressMsg:
 		switch msg.String() {
@@ -306,7 +320,7 @@ func (p *packReview) View(width, _ int) string {
 	}
 
 	if p.written {
-		summary := fmt.Sprintf("wrote %s", p.lastWrite.Path)
+		summary := fmt.Sprintf("wrote %s", strings.Join(pathsOf(p.lastWrite), ", "))
 		body += "\n\n" + summary
 		body += "\n" + fmt.Sprintf("mods %d, inside %d, left out %d",
 			p.lastWrite.Mods, p.lastWrite.Embedded, p.lastWrite.LeftOut)

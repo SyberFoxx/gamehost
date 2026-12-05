@@ -20,6 +20,7 @@ const (
 	actSettings
 	actFiles
 	actAdmins
+	actPlayers
 	actMods
 	actBackups
 	actService
@@ -51,7 +52,8 @@ var menuLines = []menuLine{
 	{action: actSettings, label: "Settings", hint: "world, players, network, backups"},
 	{action: actFiles, label: "Files", hint: "install or update the server files"},
 	{action: actAdmins, label: "Admins", hint: "who can run admin commands"},
-	{action: actMods, label: "Mods", hint: "workshop items and mod ids (PZ, DST)"},
+	{action: actPlayers, label: "Players", hint: "whitelist and operators (minecraft)"},
+	{action: actMods, label: "Mods", hint: "mods, packs and updates"},
 	{action: actBackups, label: "Backups", hint: "list, restore or import a world"},
 	{action: actService, label: "Systemd", hint: "run it with systemd units"},
 	{header: true, label: "system"},
@@ -230,6 +232,8 @@ func (l *lobby) activate() tea.Cmd {
 		return push(newFiles(l.ctx, l.backend.Files, item))
 	case actAdmins:
 		return push(newAdmins(l.ctx, l.backend.Admins, item))
+	case actPlayers:
+		return push(newPlayers(l.ctx, l.backend.Players, item))
 	case actMods:
 		return push(newMods(l.ctx, l.backend.Mods, item))
 	case actBackups:

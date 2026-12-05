@@ -226,6 +226,9 @@ func TestInstallModLocalJar(t *testing.T) {
 	if result.File != "my-mod.jar" {
 		t.Errorf("file = %q", result.File)
 	}
+	if len(result.Replaced) != 0 {
+		t.Errorf("replaced = %v, want nothing: the staging jar is not a mod", result.Replaced)
+	}
 	if files := modFiles(t, inst); len(files) != 1 || files[0] != "my-mod.jar" {
 		t.Errorf("files = %v", files)
 	}

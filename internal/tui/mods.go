@@ -178,6 +178,10 @@ func (m *mods) key(msg tea.KeyPressMsg) tea.Cmd {
 		if m.list.Folder {
 			return m.updates()
 		}
+	case "i":
+		if m.list.Folder {
+			return m.importPack()
+		}
 	case "r":
 		if m.busy {
 			return nil
@@ -299,6 +303,30 @@ func (m *mods) updates() tea.Cmd {
 	return push(newModUpdates(m.ctx, m.backend, m.item))
 }
 
+// importPack opens the form for one .mrpack.
+func (m *mods) importPack() tea.Cmd {
+	if m.busy {
+		return nil
+	}
+	backend, name := m.backend, m.item.Name
+	return push(&form{
+		ctx:   m.ctx,
+		title: "Import pack · " + name,
+		cli:   "gamehost mods import " + name,
+		fields: []formField{
+			textField("pack", "Pack", "the .mrpack a friend gave you", ""),
+		},
+		submit: func(values map[string]string) (string, screen, error) {
+			path := strings.TrimSpace(values["pack"])
+			if path == "" {
+				return "", nil, fmt.Errorf("type the pack path")
+			}
+			text, err := backend.Import(name, path)
+			return text, nil, err
+		},
+	})
+}
+
 // remove asks before dropping the selected row.
 func (m *mods) remove() tea.Cmd {
 	if m.busy || m.cursor < 0 || m.cursor >= len(m.rows) {
@@ -409,7 +437,7 @@ func (m *mods) footer() string {
 		return dimStyle.Render("working…")
 	}
 	if m.list.Folder {
-		return dimStyle.Render("↑↓ move    a add    s search    u updates    d remove    r reload    esc back    ? help")
+		return dimStyle.Render("↑↓ move    a add    s search    u updates    i import    d remove    r reload    esc back    ? help")
 	}
 	return dimStyle.Render("↑↓ move    a add mod    w add workshop    d remove    r reload    esc back    ? help")
 }
@@ -421,6 +449,7 @@ func (m *mods) Keys() []KeyHelp {
 			{"a", "add a mod from Modrinth or a jar", "gamehost mods add " + m.item.Name},
 			{"s", "search Modrinth", "gamehost mods search " + m.item.Name},
 			{"u", "check for newer builds", "gamehost mods outdated " + m.item.Name},
+			{"i", "import a .mrpack", "gamehost mods import " + m.item.Name},
 			{"d", "remove the selected jar", "gamehost mods remove " + m.item.Name},
 			{"r", "reload the list", "gamehost mods list " + m.item.Name},
 		}

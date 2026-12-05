@@ -402,3 +402,54 @@ func TestBuildPackFabricReadme(t *testing.T) {
 		t.Errorf("readme changed for Fabric:\n%s", readme)
 	}
 }
+
+// covers writing the zip and the mrpack in one run
+func TestBuildPackBoth(t *testing.T) {
+	t.Parallel()
+
+	folder := t.TempDir()
+	mods := packMods(t, folder)
+	out := t.TempDir()
+	result, err := BuildPack(PackRequest{
+		Name: "amigos", Game: "26.3", Loader: "0.20.1",
+		Format: PackBoth, Include: IncludeAll,
+		Folder: folder, OutDir: out, Mods: mods,
+	})
+	if err != nil {
+		t.Fatalf("BuildPack() error = %v", err)
+	}
+	if len(result.Paths) != 2 {
+		t.Fatalf("paths = %v, want the zip and the mrpack", result.Paths)
+	}
+	if !strings.HasSuffix(result.Paths[0], ".zip") || !strings.HasSuffix(result.Paths[1], ".mrpack") {
+		t.Errorf("paths = %v", result.Paths)
+	}
+	for _, path := range result.Paths {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("missing %s: %v", path, err)
+		}
+	}
+	if !contains(entries(t, result.Paths[1]), "modrinth.index.json") {
+		t.Errorf("the mrpack has no index")
+	}
+}
+
+// covers both formats refusing an mrpack without a loader version
+func TestBuildPackBothNeedsLoader(t *testing.T) {
+	t.Parallel()
+
+	folder := t.TempDir()
+	mods := packMods(t, folder)
+	out := t.TempDir()
+	if _, err := BuildPack(PackRequest{
+		Name: "amigos", Game: "26.3",
+		Format: PackBoth, Include: IncludeAll,
+		Folder: folder, OutDir: out, Mods: mods,
+	}); err == nil {
+		t.Fatal("BuildPack() accepted both without a loader version")
+	}
+	left, _ := filepath.Glob(filepath.Join(out, "amigos.*"))
+	if len(left) != 0 {
+		t.Errorf("a failed both left files behind: %v", left)
+	}
+}

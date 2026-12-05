@@ -105,7 +105,8 @@ func ScanDir(dir string) ([]Mod, error) {
 
 	mods := make([]Mod, 0, len(entries))
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".jar") {
+		// Dotfiles are staging or editor leftovers, never mods the server reads.
+		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || !strings.EqualFold(filepath.Ext(entry.Name()), ".jar") {
 			continue
 		}
 		mod, err := ReadMod(filepath.Join(dir, entry.Name()))

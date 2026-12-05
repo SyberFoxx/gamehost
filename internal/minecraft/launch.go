@@ -1,7 +1,9 @@
 package minecraft
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -22,6 +24,8 @@ const eulaHeader = "#By changing the setting below to TRUE you are indicating yo
 type Runner struct {
 	// Source is the mod index; nil uses the public Modrinth.
 	Source Source
+	// Open streams a pack file; nil uses HTTPS.
+	Open func(ctx context.Context, url string) (io.ReadCloser, error)
 }
 
 // Launch starts the server jar with the Java the release needs.
@@ -117,6 +121,13 @@ func writeProperties(inst instance.Instance) error {
 	}
 	if inst.World.Seed != "" {
 		values["level-seed"] = inst.World.Seed
+	}
+	// The extra keys come last, so a managed key always wins even if an old
+	// instance file predates the validation.
+	for key, value := range inst.Minecraft.Properties {
+		if _, managed := values[key]; !managed {
+			values[key] = value
+		}
 	}
 
 	path := filepath.Join(inst.DataDir, PropertiesName)

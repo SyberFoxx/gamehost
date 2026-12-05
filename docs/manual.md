@@ -268,6 +268,51 @@ gamehost mods pack ./mods --out ./pack --mc-version 1.20.1 --mc-publisher forge 
 
 Genera un `.zip` (jars adentro, instalación manual) o un `.mrpack` (importable en Prism, ATLauncher
 o Modrinth App). No es universal: MultiMC, CurseForge y el launcher oficial no leen `.mrpack`.
+`--format both` escribe los dos en una sola corrida; el TUI ofrece la misma opción.
+
+Para importar el pack de un amigo en un servidor ya creado:
+
+```bash
+gamehost mods import mi-mundo ./pack.mrpack
+```
+
+El import exige que la versión de Minecraft y el build del loader coincidan con el servidor. Verifica
+cada jar contra su sha512, saltea los que ya están con el mismo hash y los que son solo de cliente,
+y extrae `overrides/` (configs y jars locales) en la carpeta de datos. Un archivo que falla se
+informa y el resto sigue; el servidor tiene que estar parado.
+
+### Ajustes del servidor
+
+```bash
+gamehost config mi-mundo --max-players 10 --online-mode=false
+gamehost config mi-mundo --property motd=Servidor de amigos --property view-distance=8
+gamehost config mi-mundo --property simulation-distance=6
+```
+
+`--property` acepta cualquier clave de `server.properties` salvo las que maneja el driver
+(`server-ip`, `server-port`, `max-players`, `online-mode`, `level-name`, `level-seed`), que tienen su
+propio flag. Se guarda en la instancia y se mezcla en `server.properties` en cada arranque, sin tocar
+las líneas que hayas escrito a mano. `view-distance` y `simulation-distance` van de 3 a 32. En el
+TUI, `Settings` muestra máximo de jugadores, premium, puerto, memoria, MOTD, dificultad y las dos
+distancias; el `--property` genérico es solo por consola.
+
+### Whitelist y operadores
+
+```bash
+gamehost whitelist mi-mundo on
+gamehost whitelist mi-mundo add Steve
+gamehost ops mi-mundo add Steve --level 4
+gamehost whitelist mi-mundo list
+gamehost whitelist mi-mundo remove Steve
+```
+
+El servidor tiene que estar parado. El UUID que se guarda depende de `online-mode`: el de Mojang si
+es premium, o el offline derivado del nombre si no lo es. Si cambiás `online-mode`, volvé a agregar
+a los jugadores. En el TUI, `Players` lista las dos listas y permite agregar, borrar y prender o
+apagar la whitelist.
+
+El backup previo a `update` ya no copia `libraries/` ni el caché `.fabric/`: son cientos de megas
+que el instalador puede volver a bajar. Los backups manuales y los programados siguen copiando todo.
 
 ## 5. Qué es un shard y por qué existe
 

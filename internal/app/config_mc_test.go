@@ -1,0 +1,147 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/syberfoxx/gamehost/internal/backup"
+	"github.com/syberfoxx/gamehost/internal/instance"
+	"github.com/syberfoxx/gamehost/internal/store"
+	"github.com/syberfoxx/gamehost/internal/tui"
+)
+
+// covers editing the Minecraft settings and the extra server.properties keys
+func TestMinecraftConfig(t *testing.T) {
+	t.Setenv("GAMEHOST_HOME", t.TempDir())
+	minecraftModsInstance(t)
+
+	out, err := runArgs(t, "config", "mc",
+		"--max-players", "5",
+		"--online-mode=false",
+		"--property", "motd=hola",
+		"--property", "view-distance=8",
+		"--property", "simulation-distance=6",
+	)
+	if err != nil {
+		t.Fatalf("config: %v\n%s", err, out)
+	}
+	for _, want := range []string{"max players", "premium", "property motd", "hola", "property view-distance", "property simulation-distance"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("config output missing %q:\n%s", want, out)
+		}
+	}
+
+	loaded, err := store.New(os.Getenv("GAMEHOST_HOME")).Load("mc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.MaxPlayers != 5 || loaded.Minecraft.OnlineMode {
+		t.Errorf("instance = %+v", loaded)
+	}
+	if got := loaded.Minecraft.Properties; got["motd"] != "hola" || got["view-distance"] != "8" || got["simulation-distance"] != "6" {
+		t.Errorf("properties = %v", got)
+	}
+
+	// A managed key is refused instead of being overwritten at the next start.
+	out, err = runArgs(t, "config", "mc", "--property", "max-players=9")
+	if err == nil {
+		t.Fatalf("config accepted a managed property:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), "managed by") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+// covers a game that has no server.properties refusing the flag
+func TestPropertyRejectedForOtherGames(t *testing.T) {
+	t.Setenv("GAMEHOST_HOME", t.TempDir())
+
+	if _, err := runArgs(t, "create", "ck"); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	out, err := runArgs(t, "config", "ck", "--property", "motd=hola")
+	if err == nil {
+		t.Fatalf("config accepted --property for Core Keeper:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), "--property") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+// covers the lobby settings parser for the Minecraft rows
+func TestMinecraftSettingsFromForm(t *testing.T) {
+	t.Parallel()
+
+	inst := instance.Instance{
+		Name: "mc",
+		Game: instance.GameMinecraft,
+		Minecraft: &instance.MinecraftSettings{
+			Publisher: "fabric", Version: "1.20.1", LoaderVersion: "0.15.0", EULA: true, OnlineMode: true,
+		},
+	}
+	opts, err := updateOptions(inst, tui.Settings{
+		Game:               instance.GameMinecraft,
+		MaxPlayers:         "6",
+		Port:               "25565",
+		Memory:             "2g",
+		OnlineMode:         "no",
+		Motd:               "hola",
+		Difficulty:         "hard",
+		ViewDistance:       "8",
+		SimulationDistance: "6",
+	})
+	if err != nil {
+		t.Fatalf("updateOptions() error = %v", err)
+	}
+	if opts.MaxPlayers != 6 || opts.MinecraftOnlineMode {
+		t.Errorf("options = %+v", opts)
+	}
+	want := map[string]string{"motd": "hola", "difficulty": "hard", "view-distance": "8", "simulation-distance": "6"}
+	for key, value := range want {
+		if opts.MinecraftProperties[key] != value {
+			t.Errorf("property %s = %q, want %q", key, opts.MinecraftProperties[key], value)
+		}
+	}
+}
+
+// covers the pre-update archive leaving out what the installer rebuilds
+func TestMinecraftArchiveSkipsLibraries(t *testing.T) {
+	t.Setenv("GAMEHOST_HOME", t.TempDir())
+	inst := minecraftModsInstance(t)
+
+	for name, body := range map[string]string{
+		"world/level.dat":   "world",
+		"mods/jei.jar":      "mod",
+		"libraries/a.jar":   "lib",
+		".fabric/cache.bin": "cache",
+	} {
+		path := filepath.Join(inst.DataDir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	res, err := archiveData(store.New(os.Getenv("GAMEHOST_HOME")), inst, "pre-update_")
+	if err != nil {
+		t.Fatalf("archiveData() error = %v", err)
+	}
+	out := t.TempDir()
+	if err := backup.Restore(res.Path, out); err != nil {
+		t.Fatalf("Restore() error = %v", err)
+	}
+	for _, want := range []string{"world/level.dat", "mods/jei.jar"} {
+		if _, err := os.Stat(filepath.Join(out, want)); err != nil {
+			t.Errorf("archive is missing %s: %v", want, err)
+		}
+	}
+	for _, gone := range []string{"libraries/a.jar", ".fabric/cache.bin"} {
+		if _, err := os.Stat(filepath.Join(out, gone)); !os.IsNotExist(err) {
+			t.Errorf("%s travelled in the safety archive: %v", gone, err)
+		}
+	}
+}

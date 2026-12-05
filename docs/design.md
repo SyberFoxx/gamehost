@@ -371,6 +371,33 @@ version scheme changed since the driver was first planned:
 - `online-mode` is a managed property, written `true` unless the player chose to let cracked clients
   in. The EULA is a separate thing: it is always shown, its default answer is yes because a server
   cannot start without it, and it is never accepted without the player seeing it.
+- `config` edits the Minecraft settings the launch reads (`--max-players`, `--port`,
+  `--online-mode`, `--memory`) and stores extra `server.properties` keys from repeatable
+  `--property key=value` in `instance.json`. The driver merges the managed keys first and the extra
+  ones after, so a start never erases a line the player wrote and a managed key always wins. Keys
+  are limited to `[A-Za-z0-9._-]`, values cannot contain a newline, `view-distance` and
+  `simulation-distance` must be 3-32, and the managed keys are refused with the flag that owns
+  them. The lobby settings form exposes max players, premium, port, memory, MOTD, difficulty, view
+  distance and simulation distance through the same parser; the generic `--property` is
+  command-only.
+- `whitelist` and `ops` write `data/whitelist.json` and `data/ops.json` while the server is
+  stopped. A player is stored with the UUID the running mode uses: the Mojang profile UUID when
+  `online-mode` is true, or the offline UUID (`OfflinePlayer:<name>`, MD5 with the version bits) when
+  it is false. Ops default to level 4 and keep `bypassesPlayerLimit` false; the whitelist switch is
+  `white-list` in the instance properties, with `enforce-whitelist` following it. Changing
+  `online-mode` changes the UUIDs, so the players must be added again. The lobby `Players` screen
+  lists both, adds with `w`/`o`, removes with `d` and toggles with `t`.
+- The pre-update safety archive leaves out `libraries/` and the Fabric `.fabric/` cache, which the
+  installer rebuilds; manual backups and scheduled backups still carry the whole data directory,
+  and a restored safety archive still boots.
+- A pack can be written as `--format both`: the `.zip` and the `.mrpack` are produced in one run,
+  the second one only after the first succeeded, and both paths are reported. The lobby offers the
+  same choice. `mods import <server> <pack.mrpack>` reads `modrinth.index.json`, refuses a pack
+  whose Minecraft version or loader build differs from the instance, verifies each `mods/` entry
+  against its sha512 and skips a file already present with the same hash, a client-only file, or a
+  path that is not a mod. `overrides/` is extracted into the data directory with the same
+  path-escape guard as the backup restore; `client-overrides/` is ignored. A failed file is
+  reported and does not stop the rest.
 - The lobby wizard carries the same rows. The version row is loaded from the catalog while the form
   is open, so the game or the build can be changed and the list follows; a spinner runs while it
   reads, and a catalog failure is drawn in the row instead of leaving an empty choice.

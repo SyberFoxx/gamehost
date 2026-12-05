@@ -224,6 +224,32 @@ func (f *fake) backend() Backend {
 				f.record("mod outdated " + name)
 				return nil, f.err
 			},
+			Import: func(name, path string) (string, error) {
+				f.record("mod import " + name + " " + path)
+				return "imported", f.err
+			},
+		},
+		Players: PlayerBackend{
+			List: func(name string) (Players, error) {
+				f.record("players " + name)
+				return Players{}, f.err
+			},
+			AddWhitelist: func(name, player string) (string, error) {
+				f.record("whitelist add " + name + " " + player)
+				return "added", f.err
+			},
+			AddOp: func(name, player string) (string, error) {
+				f.record("op add " + name + " " + player)
+				return "added", f.err
+			},
+			Remove: func(name, list, player string) (string, error) {
+				f.record("players remove " + name + " " + list + " " + player)
+				return "removed", f.err
+			},
+			Whitelist: func(name string, enabled bool) (string, error) {
+				f.record("whitelist toggle " + name)
+				return "toggled", f.err
+			},
 		},
 		Admins: AdminBackend{
 			List: func(name string) ([]Admin, error) {
@@ -1246,5 +1272,78 @@ func TestModsFolderShowsUpdateNotice(t *testing.T) {
 	view := m.View(120, 40)
 	if !strings.Contains(view, "1 update(s) available") {
 		t.Errorf("the notice is missing:\n%s", view)
+	}
+}
+
+// covers the player screen and its toggle
+func TestPlayersScreen(t *testing.T) {
+	t.Parallel()
+
+	toggled := true
+	backend := PlayerBackend{
+		List: func(string) (Players, error) { return Players{}, nil },
+		AddWhitelist: func(string, string) (string, error) {
+			return "", nil
+		},
+		AddOp: func(string, string) (string, error) {
+			return "", nil
+		},
+		Remove: func(string, string, string) (string, error) {
+			return "", nil
+		},
+		Whitelist: func(_ string, enabled bool) (string, error) {
+			toggled = enabled
+			return "whitelist changed", nil
+		},
+	}
+
+	p := newPlayers(context.Background(), backend, Item{Name: "mc"}).(*players)
+	p.Update(playersMsg{lists: Players{
+		Enabled:   true,
+		Whitelist: []Player{{Name: "Steve"}},
+		Ops:       []Player{{Name: "Alex", Level: 4}},
+	}})
+
+	view := p.View(120, 40)
+	for _, want := range []string{"whitelist (enabled)", "Steve", "operators", "Alex", "level 4"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("players view is missing %q:\n%s", want, view)
+		}
+	}
+
+	msg := p.key(press("w"))()
+	push, ok := msg.(pushMsg)
+	if !ok {
+		t.Fatalf("w did not push a form: %T", msg)
+	}
+	if form, ok := push.screen.(*form); !ok || len(form.fields) != 1 {
+		t.Errorf("the add form is not the player name form")
+	}
+
+	p.busy = false
+	_, cmd := p.Update(press("t"))
+	result, ok := cmd().(resultMsg)
+	if !ok || result.err != nil {
+		t.Fatalf("toggle produced %+v", result)
+	}
+	if toggled {
+		t.Error("the toggle did not flip the enabled whitelist")
+	}
+}
+
+// covers the import form of a folder-based game
+func TestModsFolderImportForm(t *testing.T) {
+	t.Parallel()
+
+	m := newMods(context.Background(), ModsBackend{}, Item{Name: "mc"}).(*mods)
+	m.Update(modsMsg{list: Mods{Folder: true}})
+
+	msg := m.key(press("i"))()
+	push, ok := msg.(pushMsg)
+	if !ok {
+		t.Fatalf("i did not push a form: %T", msg)
+	}
+	if form, ok := push.screen.(*form); !ok || len(form.fields) != 1 {
+		t.Errorf("the import form is not the pack path form")
 	}
 }

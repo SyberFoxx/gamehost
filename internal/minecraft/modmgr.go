@@ -346,13 +346,15 @@ func installLocalMod(dir, path, loader, gameVersion string) (game.ModInstall, er
 		return game.ModInstall{}, fmt.Errorf("%s declares no mod id", base)
 	}
 
+	state := &modInstallState{dir: dir, loader: loader, game: gameVersion}
+	// Read the folder before the staging jar exists, or the copy would see
+	// itself and report a replacement that never happened.
+	state.existing, _ = ScanDir(dir)
 	staging := filepath.Join(dir, ".staging-"+base)
 	defer func() { _ = os.Remove(staging) }()
 	if err := copyModFile(path, staging); err != nil {
 		return game.ModInstall{}, err
 	}
-	state := &modInstallState{dir: dir, loader: loader, game: gameVersion}
-	state.existing, _ = ScanDir(dir)
 	replaced, err := state.place(staging, base, mod.ID, "")
 	if err != nil {
 		return game.ModInstall{}, err

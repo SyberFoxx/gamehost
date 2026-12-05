@@ -1,0 +1,93 @@
+# Minecraft server management
+
+Feature: finish the operational half of the Minecraft driver: editable settings and
+`server.properties`, whitelist and ops, smaller pre-update archives, pack import and both pack
+formats in one run. Branch: `feat/minecraft-driver`. Runner: `go test -race ./...`.
+Delivery: work-unit commits on the existing branch; PR #18 already open.
+
+## Specs
+
+- **S1.** `gamehost config <server>` accepts Minecraft settings: `--max-players`, `--port`,
+  `--online-mode`, `--memory` and `--backup-every/--backup-keep`. A value is applied to the
+  instance and the next start writes it into `data/server.properties`; the command requires a
+  stopped server, like every other setting the launch reads.
+- **S2.** `--property key=value` (repeatable) stores extra `server.properties` keys in
+  `instance.json` and the driver merges them at every start, after the managed keys and without
+  touching any other line the player wrote. Keys are limited to `[A-Za-z0-9._-]`, values cannot
+  contain a newline, and the managed keys (`server-ip`, `server-port`, `max-players`,
+  `online-mode`, `level-name`, `level-seed`) are refused with a message naming the dedicated flag.
+  `view-distance` and `simulation-distance` are validated as integers 3-32.
+- **S3.** The lobby settings form shows the Minecraft rows: max players, premium accounts, port,
+  memory, MOTD, difficulty, view distance and simulation distance. They go through the same parser
+  and validation as the command. The generic `--property` stays command-only and the manual says so.
+- **S4.** `gamehost whitelist <server> list|add <player>|remove <player>|on|off` reads and writes
+  `data/whitelist.json`, and `on/off` sets `white-list` in the instance properties. `list` also
+  reports whether the whitelist is enabled. The server must be stopped.
+- **S5.** `gamehost ops <server> list|add <player> [--level 1-4]|remove <player>` reads and writes
+  `data/ops.json`. The default level is 4 and `bypassesPlayerLimit` stays false. The server must be
+  stopped.
+- **S6.** A player is stored with the UUID the running mode uses: the Mojang profile UUID when
+  `online-mode` is true, and the offline UUID derived from `OfflinePlayer:<name>` when it is false.
+  A name that Mojang does not know is a clear error, and an invalid name is refused before any
+  request.
+- **S7.** The lobby gains a `Players` screen for Minecraft with both lists, the whitelist state,
+  `w` to add to the whitelist, `o` to add an op, `d` to remove the selected player and `t` to
+  toggle the whitelist. It calls the same helpers as the command and never writes a file itself.
+- **S8.** The pre-update safety archive leaves out the Minecraft `libraries/` directory (and the
+  Fabric `.fabric/` cache), which the installer can rebuild; the world, configs, mods and every
+  other file still travel. A restored archive still boots.
+- **S9.** `gamehost mods pack ... --format both` writes the `.zip` and the `.mrpack` in one run and
+  reports both paths; the lobby's pack form offers `both` and shows both results.
+- **S10.** `gamehost mods import <server> <pack.mrpack>` reads `modrinth.index.json`, refuses a pack
+  whose game version or loader differs from the instance, downloads every file into `data/mods`
+  with its sha512 verified, and extracts `overrides/` into the data directory. A file that fails is
+  reported and does not stop the rest; the summary lists installed, skipped (already present with
+  the same hash) and failed files.
+- **S11.** The import requires a stopped server, like every mod operation. The pack's `client`-only
+  files are skipped and reported, never installed silently.
+- **S12.** `docs/design.md` records the properties contract, the player files, the archive
+  exclusion, the pack import and the two-format output; `docs/manual.md` documents the new
+  commands in its Minecraft section.
+
+## Tasks
+
+| ID | Task | Specs | Route | Status | Commit |
+| --- | --- | --- | --- | --- | --- |
+| T1 | Minecraft settings in `config` and the instance properties map | S1, S2 | inline | done | pending |
+| T2 | Lobby settings rows for Minecraft | S3 | inline | done | pending |
+| T3 | Whitelist and ops files with the mode-correct UUID | S4, S5, S6 | inline | done | pending |
+| T4 | `whitelist` and `ops` commands | S4, S5 | inline | done | pending |
+| T5 | Lobby Players screen | S7 | inline | done | pending |
+| T6 | Pre-update archive without `libraries/` and `.fabric/` | S8 | inline | done | pending |
+| T7 | Pack in both formats | S9 | inline | done | pending |
+| T8 | `.mrpack` import | S10, S11 | inline | done | pending |
+| T9 | Docs | S12 | inline | done | pending |
+
+## Log
+
+- L3. T1 and T2 done and run live: `config srv --max-players 7 --online-mode=false --property
+  motd=Servidor de amigos --property view-distance=8` printed the new rows, and the next start wrote
+  `max-players=7`, `online-mode=false`, `motd=Servidor de amigos` and `view-distance=8` into
+  `server.properties` while `server-ip=` stayed empty. The managed keys are refused with the flag
+  that owns them and the distances are checked 3-32.
+- L4. T3-T5 done and run live: `whitelist srv add Steve` and `ops srv add Alex --level 4` stored the
+  offline UUIDs (`5627dd98-...` and `36532b5e-...`), `whitelist srv on` set `white-list` and
+  `enforce-whitelist`, and the server booted with those files and printed `Done (1.910s)!`. The
+  lobby `Players` screen lists both, adds with `w`/`o`, removes with `d` and toggles with `t`.
+- L5. T6 done: `backup.CreateExcept` skips the named top-level entries; the pre-update archive skips
+  `libraries/` and `.fabric/` for Minecraft, and an app test restores the archive and checks the
+  world and the mods arrived while the libraries did not.
+- L6. T7 done: `mods pack ... --format both` wrote `amigos.zip` and `amigos.mrpack` in one run,
+  printing both paths; the lobby offers the same choice. A pack that cannot write its `.mrpack`
+  removes the zip it had just written.
+- L7. T8 done: `mods import srv2 amigos.mrpack` validated the game and loader, skipped the
+  client-only entries, and extracted `overrides/mods/demo.jar` into the instance. Unit tests cover
+  the indexed download with a fake CDN, the duplicate-hash skip, the game/loader/build refusals and
+  the escaping override.
+- L8. A live local add exposed a small bug the tests missed: the staging copy was scanned as an
+  installed jar, so the result reported `replaced: .staging-demo.jar`. `ScanDir` now ignores
+  dotfiles and the local install scans the folder before creating the staging file; the regression
+  test asserts an empty replacement list.
+- L1. "dale a ese PR entonces, el config mas server.properties para mc, y whitelist y ops, y el
+  backunks isn libraries, y import de .mrpack y en ambos formatos claro".
+- L2. PR opened as https://github.com/SyberFoxx/gamehost/pull/18 before this batch, as requested.

@@ -332,3 +332,44 @@ func TestPruneKeepsSafetyArchives(t *testing.T) {
 		}
 	}
 }
+
+// covers a safety archive leaving out directories the installer rebuilds
+func TestCreateExcept(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	writeTree(t, data, map[string]string{
+		"world/level.dat":   "world",
+		"mods/jei.jar":      "mod",
+		"libraries/a.jar":   "lib",
+		".fabric/cache.bin": "cache",
+	})
+
+	archive := filepath.Join(root, "backups", "pre-update.tar.gz")
+	if err := os.MkdirAll(filepath.Dir(archive), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, err := CreateExcept(archive, data, []string{"libraries", ".fabric"})
+	if err != nil {
+		t.Fatalf("CreateExcept() error = %v", err)
+	}
+	if res.Files != 2 {
+		t.Errorf("files = %d, want the world and the mods only", res.Files)
+	}
+
+	out := filepath.Join(root, "restored")
+	if err := Restore(archive, out); err != nil {
+		t.Fatalf("Restore() error = %v", err)
+	}
+	for _, want := range []string{"world/level.dat", "mods/jei.jar"} {
+		if _, err := os.Stat(filepath.Join(out, want)); err != nil {
+			t.Errorf("restored archive is missing %s: %v", want, err)
+		}
+	}
+	for _, gone := range []string{"libraries/a.jar", ".fabric/cache.bin"} {
+		if _, err := os.Stat(filepath.Join(out, gone)); !os.IsNotExist(err) {
+			t.Errorf("%s survived the exclusion: %v", gone, err)
+		}
+	}
+}

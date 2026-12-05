@@ -15,6 +15,8 @@ import (
 const (
 	PackZip    = "zip"
 	PackMrpack = "mrpack"
+	// PackBoth writes the plain zip and the launcher package in one run.
+	PackBoth = "both"
 )
 
 // Which mods a pack carries.
@@ -52,14 +54,39 @@ type PackRequest struct {
 // PackResult reports what one pack contains.
 type PackResult struct {
 	Path string
+	// Paths lists every file written; one entry unless the format was both.
+	Paths []string
 	// Mods is how many jars the pack carries.
 	Mods int
 	// Embedded is how many had no Modrinth download and travel inside the pack.
 	Embedded int
 }
 
-// BuildPack writes one pack and returns where it landed.
+// BuildPack writes one pack, or both formats in one run.
 func BuildPack(req PackRequest) (PackResult, error) {
+	if req.Format != PackBoth {
+		return buildPack(req)
+	}
+
+	zipRequest := req
+	zipRequest.Format = PackZip
+	zipResult, err := buildPack(zipRequest)
+	if err != nil {
+		return PackResult{}, err
+	}
+	mrpackRequest := req
+	mrpackRequest.Format = PackMrpack
+	mrpackResult, err := buildPack(mrpackRequest)
+	if err != nil {
+		_ = os.Remove(zipResult.Path)
+		return PackResult{}, err
+	}
+	zipResult.Paths = []string{zipResult.Path, mrpackResult.Path}
+	return zipResult, nil
+}
+
+// buildPack writes exactly one format.
+func buildPack(req PackRequest) (PackResult, error) {
 	switch req.Format {
 	case PackZip, PackMrpack:
 	default:
@@ -141,6 +168,7 @@ func BuildPack(req PackRequest) (PackResult, error) {
 		return PackResult{}, fmt.Errorf("finish %s: %w", path, err)
 	}
 	result.Path = path
+	result.Paths = []string{path}
 	return result, nil
 }
 

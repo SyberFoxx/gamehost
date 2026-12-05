@@ -95,7 +95,13 @@ func archiveData(s *store.Store, inst instance.Instance, prefix string) (backup.
 	}
 
 	path := filepath.Join(layout.Backups, prefix+time.Now().Format("2006-01-02_15-04-05")+".tar.gz")
-	res, err := backup.Create(path, layout.Data)
+	// A Minecraft installer rebuilds its libraries and the Fabric cache, so the
+	// safety archive only carries what the player cannot download again.
+	var skip []string
+	if inst.Game == instance.GameMinecraft {
+		skip = []string{"libraries", ".fabric"}
+	}
+	res, err := backup.CreateExcept(path, layout.Data, skip)
 	if err != nil {
 		return backup.Result{}, fmt.Errorf("backup %q: %w", inst.Name, err)
 	}

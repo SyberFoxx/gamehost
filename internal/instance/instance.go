@@ -4,6 +4,7 @@ package instance
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"strconv"
 	"strings"
@@ -194,6 +195,9 @@ func (b Backup) Retention() int {
 
 // MinecraftSettings is the server a Minecraft instance runs.
 type MinecraftSettings struct {
+	// Properties are extra server.properties keys the player set with config;
+	// the driver merges them at every start after the managed ones.
+	Properties map[string]string `json:"properties,omitempty"`
 	// Publisher is vanilla, paper or fabric.
 	Publisher string `json:"publisher"`
 	// Version is the id the catalog listed, such as "26.3".
@@ -260,6 +264,7 @@ type Options struct {
 	MinecraftJava       int
 	MinecraftOnlineMode bool
 	MinecraftLoader     string
+	MinecraftProperties map[string]string
 	EULA                bool
 	Memory              string
 	AutosaveMinutes     int
@@ -386,6 +391,7 @@ func New(name string, opts Options) (Instance, error) {
 			Java:          opts.MinecraftJava,
 			EULA:          opts.EULA,
 			OnlineMode:    opts.MinecraftOnlineMode,
+			Properties:    maps.Clone(opts.MinecraftProperties),
 		}
 	}
 	if err := inst.Validate(); err != nil {
@@ -619,6 +625,9 @@ func (i Instance) validateMinecraft() error {
 	if i.Minecraft.Java < 0 {
 		return fmt.Errorf("java major %d must not be negative: %w", i.Minecraft.Java, ErrInvalid)
 	}
+	if err := validateMinecraftProperties(i.Minecraft.Properties); err != nil {
+		return err
+	}
 	if i.World.Index != 0 || i.World.Mode != "" {
 		return fmt.Errorf("world index and mode belong to core keeper: %w", ErrInvalid)
 	}
@@ -749,4 +758,48 @@ func validGameID(id string) bool {
 		}
 	}
 	return true
+}
+
+// maxMinecraftProperties caps the extra settings one instance may carry.
+const maxMinecraftProperties = 64
+
+// propertyKeyPattern is the shape server.properties accepts for a key.
+var propertyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// managedProperties are written by the driver from dedicated fields, so a
+// --property with one of them would be silently overwritten.
+var managedProperties = map[string]string{
+	"server-ip":   "the driver (it stays empty so ZeroTier and the LAN reach the server)",
+	"server-port": "--port",
+	"max-players": "--max-players",
+	"online-mode": "--online-mode",
+	"level-name":  "the world name",
+	"level-seed":  "--seed when the server is created",
+}
+
+// validateMinecraftProperties keeps the extra settings safe to merge.
+func validateMinecraftProperties(properties map[string]string) error {
+	if len(properties) > maxMinecraftProperties {
+		return fmt.Errorf("at most %d extra server.properties keys, got %d: %w",
+			maxMinecraftProperties, len(properties), ErrInvalid)
+	}
+	for key, value := range properties {
+		if !propertyKeyPattern.MatchString(key) {
+			return fmt.Errorf("server.properties key %q must be letters, digits, dots, - or _: %w", key, ErrInvalid)
+		}
+		if owner, ok := managedProperties[key]; ok {
+			return fmt.Errorf("%s is managed by %s, not --property: %w", key, owner, ErrInvalid)
+		}
+		if strings.ContainsAny(value, "\r\n") {
+			return fmt.Errorf("the value of %s cannot contain a newline: %w", key, ErrInvalid)
+		}
+		switch key {
+		case "view-distance", "simulation-distance":
+			distance, err := strconv.Atoi(value)
+			if err != nil || distance < 3 || distance > 32 {
+				return fmt.Errorf("%s must be an integer between 3 and 32, got %q: %w", key, value, ErrInvalid)
+			}
+		}
+	}
+	return nil
 }

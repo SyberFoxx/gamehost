@@ -33,12 +33,14 @@ func runMods(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		return runModsSearch(ctx, args[1:], stdout, stderr)
 	case "outdated":
 		return runModsOutdated(ctx, args[1:], stdout, stderr)
+	case "import":
+		return runModsImport(ctx, args[1:], stdout, stderr)
 	case "scan":
 		return runModsScan(args[1:], stdout, stderr)
 	case "pack":
 		return runModsPack(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		return fmt.Errorf("unknown mods subcommand %q (want list, add, remove, search, outdated, scan or pack): %w", args[0], ErrUsage)
+		return fmt.Errorf("unknown mods subcommand %q (want list, add, remove, search, outdated, import, scan or pack): %w", args[0], ErrUsage)
 	}
 }
 
@@ -264,6 +266,75 @@ func runModsOutdated(ctx context.Context, args []string, stdout, stderr io.Write
 		return err
 	}
 	return writeModUpdates(stdout, updates)
+}
+
+// packImporter resolves the .mrpack importer of one game.
+func packImporter(inst instance.Instance) (game.PackImporter, error) {
+	driver, err := games.Lookup(inst.Game)
+	if err != nil {
+		return nil, err
+	}
+	importer, ok := driver.Runner.(game.PackImporter)
+	if !ok {
+		return nil, fmt.Errorf("%s has no pack import", driver.Label)
+	}
+	return importer, nil
+}
+
+// runModsImport installs the jars and overrides of one .mrpack.
+func runModsImport(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("mods import", stderr)
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
+		return usageError(err)
+	}
+	if fs.NArg() != 2 {
+		return fmt.Errorf("mods import needs an instance and a pack file: %w", ErrUsage)
+	}
+
+	s, inst, err := loadInstance(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	importer, err := packImporter(inst)
+	if err != nil {
+		return err
+	}
+	release, err := requireStopped(s, inst, "mods import")
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	result, err := importer.ImportPack(ctx, inst, fs.Arg(1))
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "imported %d mods into %s\n", len(result.Installed), inst.Name)
+	for _, name := range result.Installed {
+		fmt.Fprintf(stdout, "  + %s\n", name)
+	}
+	if len(result.Skipped) > 0 {
+		fmt.Fprintf(stdout, "skipped %d\n", len(result.Skipped))
+		for _, name := range result.Skipped {
+			fmt.Fprintf(stdout, "  = %s\n", name)
+		}
+	}
+	if len(result.Overrides) > 0 {
+		fmt.Fprintf(stdout, "overrides %d\n", len(result.Overrides))
+		for _, name := range result.Overrides {
+			fmt.Fprintf(stdout, "  > %s\n", name)
+		}
+	}
+	for _, note := range result.Notes {
+		fmt.Fprintf(stdout, "note    %s\n", note)
+	}
+	if len(result.Failed) > 0 {
+		for _, failure := range result.Failed {
+			fmt.Fprintf(stderr, "failed  %s\n", failure)
+		}
+		return fmt.Errorf("%d files could not be imported, see above", len(result.Failed))
+	}
+	return nil
 }
 
 // writeModUpdates prints what each jar is and what could replace it.
@@ -652,7 +723,7 @@ func runModsPack(ctx context.Context, args []string, stdin io.Reader, stdout, st
 	publisher := fs.String("mc-publisher", "", "loader the pack installs: fabric, neoforge or forge")
 	loader := fs.String("loader", "", "loader build the pack pins, such as 0.20.1, 66.1.9 or 26.3.0.119")
 	out := fs.String("out", ".", "folder to write the pack into")
-	format := fs.String("format", minecraft.PackZip, "pack format: zip or mrpack")
+	format := fs.String("format", minecraft.PackZip, "pack format: zip, mrpack or both")
 	include := fs.String("include", "", "which mods to carry: all, server or client; asked when empty")
 	name := fs.String("name", "", "pack name, empty uses the folder name")
 	offline := fs.Bool("offline", false, "skip the Modrinth lookup, so every jar travels inside the pack")
@@ -739,7 +810,9 @@ func runModsPack(ctx context.Context, args []string, stdin io.Reader, stdout, st
 		return err
 	}
 
-	fmt.Fprintf(stdout, "\npack    %s\n", result.Path)
+	for _, path := range result.Paths {
+		fmt.Fprintf(stdout, "\npack    %s\n", path)
+	}
 	fmt.Fprintf(stdout, "mods    %d\n", result.Mods)
 	if result.Embedded > 0 {
 		fmt.Fprintf(stdout, "inside  %d without a download link\n", result.Embedded)

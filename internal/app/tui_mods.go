@@ -168,6 +168,34 @@ func lobbyModOutdated(name string) ([]tui.ModUpdate, error) {
 	return out, nil
 }
 
+// lobbyModImport installs one .mrpack into the instance.
+func lobbyModImport(name, path string) (string, error) {
+	s, inst, err := loadInstance(name)
+	if err != nil {
+		return "", err
+	}
+	importer, err := packImporter(inst)
+	if err != nil {
+		return "", err
+	}
+	release, err := requireStopped(s, inst, "mods import")
+	if err != nil {
+		return "", err
+	}
+	defer release()
+
+	result, err := importer.ImportPack(context.Background(), inst, path)
+	if err != nil {
+		return "", err
+	}
+	text := fmt.Sprintf("imported %d mods, skipped %d, overrides %d into %s",
+		len(result.Installed), len(result.Skipped), len(result.Overrides), inst.Name)
+	if len(result.Failed) > 0 {
+		return text, fmt.Errorf("%d files failed: %s", len(result.Failed), strings.Join(result.Failed, "; "))
+	}
+	return text, nil
+}
+
 // lobbyModSearch asks Modrinth for the mods this instance can run.
 func lobbyModSearch(name, query string) ([]tui.ModChoice, error) {
 	_, inst, err := loadInstance(name)

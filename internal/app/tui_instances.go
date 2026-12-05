@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -313,6 +314,20 @@ func minecraftOptions(settings tui.Settings, opts instance.Options, fresh bool) 
 		opts.MinecraftLoader = strings.TrimSpace(settings.MinecraftLoader)
 		opts.EULA = settings.EULA == "yes"
 		opts.MinecraftOnlineMode = settings.OnlineMode != "no"
+	} else {
+		props := maps.Clone(opts.MinecraftProperties)
+		if props == nil {
+			props = map[string]string{}
+		}
+		setProperty(props, "motd", strings.TrimSpace(settings.Motd))
+		setProperty(props, "difficulty", strings.TrimSpace(settings.Difficulty))
+		setProperty(props, "view-distance", strings.TrimSpace(settings.ViewDistance))
+		setProperty(props, "simulation-distance", strings.TrimSpace(settings.SimulationDistance))
+		if len(props) == 0 {
+			props = nil
+		}
+		opts.MinecraftProperties = props
+		opts.MinecraftOnlineMode = settings.OnlineMode != "no"
 	}
 
 	players, err := parseInt("max players", settings.MaxPlayers)
@@ -479,9 +494,30 @@ func settingsOf(inst instance.Instance) tui.Settings {
 		MinecraftVersion:   minecraftVersion(inst),
 		EULA:               minecraftEULA(inst),
 		OnlineMode:         minecraftOnlineMode(inst),
+		Motd:               propertyValue(inst, "motd"),
+		Difficulty:         propertyValue(inst, "difficulty"),
+		ViewDistance:       propertyValue(inst, "view-distance"),
+		SimulationDistance: propertyValue(inst, "simulation-distance"),
 		BackupEvery:        inst.Backup.Every,
 		BackupKeep:         strconv.Itoa(inst.Backup.Keep),
 	}
+}
+
+// propertyValue returns one stored server.properties key.
+func propertyValue(inst instance.Instance, key string) string {
+	if inst.Minecraft == nil {
+		return ""
+	}
+	return inst.Minecraft.Properties[key]
+}
+
+// setProperty stores one key, dropping it when the form left it empty.
+func setProperty(props map[string]string, key, value string) {
+	if value == "" {
+		delete(props, key)
+		return
+	}
+	props[key] = value
 }
 
 // minecraftPublisher returns the stored build, empty for other games.
@@ -638,6 +674,7 @@ func lobbyWritePack(settings tui.PackSettings, keepUnknown bool) (tui.PackOutcom
 	}
 	return tui.PackOutcome{
 		Path:     result.Path,
+		Paths:    result.Paths,
 		Mods:     result.Mods,
 		Embedded: result.Embedded,
 		LeftOut:  len(mods) - len(selected),

@@ -81,6 +81,10 @@ type Settings struct {
 	MinecraftLoader    string
 	EULA               string
 	OnlineMode         string
+	Motd               string
+	Difficulty         string
+	ViewDistance       string
+	SimulationDistance string
 }
 
 // Archive is one backup file of an instance.
@@ -137,6 +141,7 @@ type Backend struct {
 	Files     FileBackend
 	Admins    AdminBackend
 	Mods      ModsBackend
+	Players   PlayerBackend
 	Service   ServiceBackend
 	Env       EnvBackend
 	Panel     PanelBackend
@@ -204,6 +209,29 @@ type ModChoice struct {
 	Downloads int64
 }
 
+// Player is one entry of the whitelist or the operators.
+type Player struct {
+	Name  string
+	UUID  string
+	Level int
+}
+
+// Players is both player lists and the whitelist state.
+type Players struct {
+	Whitelist []Player
+	Ops       []Player
+	Enabled   bool
+}
+
+// PlayerBackend manages the whitelist and the operators of a server.
+type PlayerBackend struct {
+	List         func(name string) (Players, error)
+	AddWhitelist func(name, player string) (string, error)
+	AddOp        func(name, player string) (string, error)
+	Remove       func(name, list, player string) (string, error)
+	Whitelist    func(name string, enabled bool) (string, error)
+}
+
 // ModUpdate compares one installed jar with the newest published build.
 type ModUpdate struct {
 	File    string
@@ -222,6 +250,7 @@ type ModsBackend struct {
 	Remove   func(name, ref string, workshop bool) (string, error)
 	Search   func(name, query string) ([]ModChoice, error)
 	Outdated func(name string) ([]ModUpdate, error)
+	Import   func(name, path string) (string, error)
 }
 
 // AdminBackend manages the server's admin list.
@@ -296,6 +325,12 @@ func (b Backend) validate() error {
 	need("Mods.Remove", b.Mods.Remove != nil)
 	need("Mods.Search", b.Mods.Search != nil)
 	need("Mods.Outdated", b.Mods.Outdated != nil)
+	need("Mods.Import", b.Mods.Import != nil)
+	need("Players.List", b.Players.List != nil)
+	need("Players.AddWhitelist", b.Players.AddWhitelist != nil)
+	need("Players.AddOp", b.Players.AddOp != nil)
+	need("Players.Remove", b.Players.Remove != nil)
+	need("Players.Whitelist", b.Players.Whitelist != nil)
 	need("Service.Status", b.Service.Status != nil)
 	need("Service.Install", b.Service.Install != nil)
 	need("Service.Uninstall", b.Service.Uninstall != nil)
