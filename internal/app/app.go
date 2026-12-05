@@ -89,6 +89,7 @@ mods subcommands:
   mods remove <name> <id> [--workshop]  (steam workshop games)
   mods remove <name> <file|id|slug>     (minecraft)
   mods search <name> <query> [--limit N]         (minecraft)
+  mods outdated <name>                           (minecraft)
   mods scan <folder> [--mc-version 26.3] [--mc-publisher neoforge] [--loader 26.3.0.119] [--java 25]
   mods pack <folder> --out <dir> [--mc-publisher forge] [--loader 66.1.9] [--format zip|mrpack]
                      [--include all|server|client]

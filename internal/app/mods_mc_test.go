@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/syberfoxx/gamehost/internal/game"
 	"github.com/syberfoxx/gamehost/internal/instance"
 	"github.com/syberfoxx/gamehost/internal/store"
 )
@@ -125,5 +126,24 @@ func TestMinecraftModsNeedLoader(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "fabric, forge or neoforge") {
 		t.Errorf("error = %v", err)
+	}
+}
+
+// covers the outdated table
+func TestWriteModUpdates(t *testing.T) {
+	t.Parallel()
+
+	var out strings.Builder
+	err := writeModUpdates(&out, []game.ModUpdate{
+		{File: "jei.jar", Name: "JEI", Current: "1.0.0", Latest: "2.0.0", Channel: "release", Status: "update"},
+		{File: "api.jar", Name: "API", Current: "1.0.0", Status: "ok"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"FILE", "jei.jar", "2.0.0", "release", "update", "ok"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("table missing %q:\n%s", want, out.String())
+		}
 	}
 }

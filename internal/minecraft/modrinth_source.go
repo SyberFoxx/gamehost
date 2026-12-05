@@ -119,23 +119,11 @@ func (m Modrinth) Release(ctx context.Context, ref string, filter Filter) (Relea
 	if filter.Game == "" || filter.Loader == "" {
 		return Release{}, fmt.Errorf("a mod needs a Minecraft version and a loader")
 	}
-	id := projectRef(ref)
-	if id == "" {
-		return Release{}, fmt.Errorf("a mod needs a project")
+	project, err := m.project(ctx, ref)
+	if err != nil {
+		return Release{}, err
 	}
 	get := m.get()
-
-	body, err := get(ctx, modrinthAPI+"/project/"+url.PathEscape(id))
-	if err != nil {
-		return Release{}, fmt.Errorf("read Modrinth project %q: %w", ref, err)
-	}
-	var project modrinthProject
-	if err := json.Unmarshal(body, &project); err != nil {
-		return Release{}, fmt.Errorf("decode the Modrinth project %q: %w", ref, err)
-	}
-	if project.ID == "" {
-		return Release{}, fmt.Errorf("Modrinth has no project %q: %w", ref, ErrNoRelease)
-	}
 
 	versions, err := m.versions(ctx, get, project.ID, filter)
 	if err != nil {
@@ -160,9 +148,66 @@ func (m Modrinth) Release(ctx context.Context, ref string, filter Filter) (Relea
 		URL:          file.URL,
 		SHA512:       file.Hashes["sha512"],
 		Side:         side,
+		Channel:      version.VersionType,
+		Published:    version.DatePublished,
 		MissingSide:  !declared,
 		Dependencies: dependencies(version),
 	}, nil
+}
+
+// History lists every build the filter matches, whatever its channel.
+func (m Modrinth) History(ctx context.Context, ref string, filter Filter) ([]ReleaseNote, error) {
+	project, err := m.project(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	versions, err := m.versions(ctx, m.get(), project.ID, filter)
+	if err != nil {
+		return nil, err
+	}
+	notes := make([]ReleaseNote, 0, len(versions))
+	for _, version := range versions {
+		notes = append(notes, ReleaseNote{
+			Version:   version.VersionNumber,
+			Channel:   version.VersionType,
+			Published: version.DatePublished,
+		})
+	}
+	return notes, nil
+}
+
+// project reads one project record.
+func (m Modrinth) project(ctx context.Context, ref string) (modrinthProject, error) {
+	id := projectRef(ref)
+	if id == "" {
+		return modrinthProject{}, fmt.Errorf("a mod needs a project")
+	}
+	body, err := m.get()(ctx, modrinthAPI+"/project/"+url.PathEscape(id))
+	if err != nil {
+		return modrinthProject{}, fmt.Errorf("read Modrinth project %q: %w", ref, err)
+	}
+	var project modrinthProject
+	if err := json.Unmarshal(body, &project); err != nil {
+		return modrinthProject{}, fmt.Errorf("decode the Modrinth project %q: %w", ref, err)
+	}
+	if project.ID == "" {
+		return modrinthProject{}, fmt.Errorf("Modrinth has no project %q: %w", ref, ErrNoRelease)
+	}
+	return project, nil
+}
+
+// ProjectName returns the title of one project, for the optional dependencies
+// that are reported by name.
+func (m Modrinth) ProjectName(ctx context.Context, id string) (string, error) {
+	body, err := m.get()(ctx, modrinthAPI+"/project/"+url.PathEscape(id))
+	if err != nil {
+		return "", fmt.Errorf("read Modrinth project %q: %w", id, err)
+	}
+	var project modrinthProject
+	if err := json.Unmarshal(body, &project); err != nil {
+		return "", fmt.Errorf("decode the Modrinth project %q: %w", id, err)
+	}
+	return projectName(project), nil
 }
 
 // Download writes one release to target after checking its sha512.

@@ -138,7 +138,16 @@ func ReadMod(path string) (Mod, error) {
 
 	mod, err := manifestMod(&reader.Reader)
 	if err != nil {
-		return Mod{}, err
+		// A standalone jar-in-jar wrapper has no top-level manifest; the mod
+		// it carries is the one the loader installs.
+		if !errors.Is(err, ErrNotAMod) {
+			return Mod{}, err
+		}
+		inner := jarJarMods(&reader.Reader)
+		if len(inner) == 0 {
+			return Mod{}, err
+		}
+		mod = inner[0]
 	}
 	mod.File = filepath.Base(path)
 	if mod.Loader == LoaderFabric {
@@ -355,6 +364,20 @@ func readNested(reader *zip.Reader, mod *Mod) {
 // readJarJar records the ids of the jars a Forge or NeoForge mod bundles under
 // META-INF/jarjar, which is how those loaders carry a dependency inside a jar.
 func readJarJar(reader *zip.Reader, mod *Mod) {
+	for _, inner := range jarJarMods(reader) {
+		for _, id := range append([]string{inner.ID}, inner.Provides...) {
+			if id != "" {
+				mod.Nested = appendUnique(mod.Nested, id)
+			}
+		}
+	}
+}
+
+// jarJarMods reads the manifests of the jars a mod bundles under
+// META-INF/jarjar. A standalone wrapper such as MezzConfig carries no manifest
+// of its own, so its inner mod is the one that identifies it.
+func jarJarMods(reader *zip.Reader) []Mod {
+	var mods []Mod
 	for _, file := range reader.File {
 		if !strings.HasPrefix(file.Name, "META-INF/jarjar/") || !strings.HasSuffix(file.Name, ".jar") {
 			continue
@@ -371,12 +394,10 @@ func readJarJar(reader *zip.Reader, mod *Mod) {
 		if err != nil {
 			continue
 		}
-		for _, id := range append([]string{inner.ID}, inner.Provides...) {
-			if id != "" {
-				mod.Nested = appendUnique(mod.Nested, id)
-			}
-		}
+		inner.File = filepath.Base(file.Name)
+		mods = append(mods, inner)
 	}
+	return mods
 }
 
 // countEntrypoints counts the items of one entrypoint list, which the format

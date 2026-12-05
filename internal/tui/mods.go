@@ -161,6 +161,10 @@ func (m *mods) key(msg tea.KeyPressMsg) tea.Cmd {
 		if m.list.Folder {
 			return m.search()
 		}
+	case "u":
+		if m.list.Folder {
+			return m.updates()
+		}
 	case "r":
 		if m.busy {
 			return nil
@@ -253,6 +257,14 @@ func (m *mods) search() tea.Cmd {
 			return "", newModSearch(m.ctx, backend, m.item, query, choices), nil
 		},
 	})
+}
+
+// updates opens the read-only report of newer published builds.
+func (m *mods) updates() tea.Cmd {
+	if m.busy {
+		return nil
+	}
+	return push(newModUpdates(m.ctx, m.backend, m.item))
 }
 
 // remove asks before dropping the selected row.
@@ -362,7 +374,7 @@ func (m *mods) footer() string {
 		return dimStyle.Render("working…")
 	}
 	if m.list.Folder {
-		return dimStyle.Render("↑↓ move    a add    s search    d remove    r reload    esc back    ? help")
+		return dimStyle.Render("↑↓ move    a add    s search    u updates    d remove    r reload    esc back    ? help")
 	}
 	return dimStyle.Render("↑↓ move    a add mod    w add workshop    d remove    r reload    esc back    ? help")
 }
@@ -373,6 +385,7 @@ func (m *mods) Keys() []KeyHelp {
 		return []KeyHelp{
 			{"a", "add a mod from Modrinth or a jar", "gamehost mods add " + m.item.Name},
 			{"s", "search Modrinth", "gamehost mods search " + m.item.Name},
+			{"u", "check for newer builds", "gamehost mods outdated " + m.item.Name},
 			{"d", "remove the selected jar", "gamehost mods remove " + m.item.Name},
 			{"r", "reload the list", "gamehost mods list " + m.item.Name},
 		}
@@ -505,5 +518,101 @@ func (s *modSearch) Keys() []KeyHelp {
 	return []KeyHelp{
 		{"enter", "install the selected mod", "gamehost mods add " + s.item.Name},
 		{"esc", "close the results", "gamehost mods list " + s.item.Name},
+	}
+}
+
+// modUpdatesMsg carries the outdated report of one instance.
+type modUpdatesMsg struct {
+	updates []ModUpdate
+	err     error
+}
+
+// modUpdates lists every installed jar next to the newest published build.
+type modUpdates struct {
+	ctx     context.Context
+	backend ModsBackend
+	item    Item
+
+	updates []ModUpdate
+	err     string
+	busy    bool
+}
+
+// newModUpdates returns the read-only update report of one instance.
+func newModUpdates(ctx context.Context, backend ModsBackend, item Item) screen {
+	return &modUpdates{ctx: ctx, backend: backend, item: item, busy: true}
+}
+
+// Init loads the report.
+func (m *modUpdates) Init() tea.Cmd { return m.load() }
+
+// load asks the backend away from the UI loop.
+func (m *modUpdates) load() tea.Cmd {
+	backend, name := m.backend, m.item.Name
+	return func() tea.Msg {
+		updates, err := backend.Outdated(name)
+		return modUpdatesMsg{updates: updates, err: err}
+	}
+}
+
+// Update folds the report and the keys.
+func (m *modUpdates) Update(msg tea.Msg) (screen, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.KeyPressMsg:
+		switch msg.String() {
+		case "esc", "q":
+			if m.busy {
+				return m, nil
+			}
+			return m, pop()
+		case "r":
+			if m.busy {
+				return m, nil
+			}
+			m.busy = true
+			return m, m.load()
+		}
+
+	case modUpdatesMsg:
+		m.busy = false
+		if msg.err != nil {
+			m.err = msg.err.Error()
+			return m, reportErr(msg.err)
+		}
+		m.updates = msg.updates
+		return m, nil
+	}
+	return m, nil
+}
+
+// View draws one line per jar with what could replace it.
+func (m *modUpdates) View(width, _ int) string {
+	head := titleStyle.Render("Mod updates · "+m.item.Name) +
+		"   " + dimStyle.Render("gamehost mods outdated "+m.item.Name)
+
+	body := head + "\n\n" + dimStyle.Render("file  current  latest  channel  status") + "\n"
+	if len(m.updates) == 0 && !m.busy {
+		body += dimStyle.Render("  (no mods installed)") + "\n"
+	}
+	for _, update := range m.updates {
+		body += fmt.Sprintf("  %s  %s  %s  %s  %s\n",
+			dashValue(update.File), dashValue(update.Current), dashValue(update.Latest),
+			dashValue(update.Channel), dashValue(update.Status))
+	}
+	if m.err != "" {
+		body += "\n" + errorStyle.Render(m.err)
+	}
+	if m.busy {
+		body += "\n" + dimStyle.Render("reading Modrinth…")
+	}
+	body += "\n" + dimStyle.Render("r reload    esc back    ? help")
+	return clipBlock(box(body, width), width)
+}
+
+// Keys describes the update report shortcuts.
+func (m *modUpdates) Keys() []KeyHelp {
+	return []KeyHelp{
+		{"r", "check again", "gamehost mods outdated " + m.item.Name},
+		{"esc", "close the report", "gamehost mods list " + m.item.Name},
 	}
 }

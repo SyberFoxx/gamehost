@@ -31,12 +31,14 @@ func runMods(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		return runModsRemove(ctx, args[1:], stdout, stderr)
 	case "search":
 		return runModsSearch(ctx, args[1:], stdout, stderr)
+	case "outdated":
+		return runModsOutdated(ctx, args[1:], stdout, stderr)
 	case "scan":
 		return runModsScan(args[1:], stdout, stderr)
 	case "pack":
 		return runModsPack(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		return fmt.Errorf("unknown mods subcommand %q (want list, add, remove, search, scan or pack): %w", args[0], ErrUsage)
+		return fmt.Errorf("unknown mods subcommand %q (want list, add, remove, search, outdated, scan or pack): %w", args[0], ErrUsage)
 	}
 }
 
@@ -67,6 +69,19 @@ func modManager(inst instance.Instance) (game.ModManager, error) {
 		return nil, errNoModManager
 	}
 	return manager, nil
+}
+
+// modUpdater resolves the update check of one game.
+func modUpdater(inst instance.Instance) (game.ModUpdater, error) {
+	driver, err := games.Lookup(inst.Game)
+	if err != nil {
+		return nil, err
+	}
+	updater, ok := driver.Runner.(game.ModUpdater)
+	if !ok {
+		return nil, fmt.Errorf("%s has no mod update check", driver.Label)
+	}
+	return updater, nil
 }
 
 // modFinder resolves the index search of one game.
@@ -224,6 +239,47 @@ func runModsAdd(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	}
 	fmt.Fprintf(stdout, "%s %s %s on %s\n", action, kind, id, inst.Name)
 	return nil
+}
+
+// runModsOutdated compares the installed jars with the newest published build.
+func runModsOutdated(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("mods outdated", stderr)
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
+		return usageError(err)
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("mods outdated needs exactly one instance name: %w", ErrUsage)
+	}
+
+	_, inst, err := loadInstance(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	updater, err := modUpdater(inst)
+	if err != nil {
+		return err
+	}
+	updates, err := updater.OutdatedMods(ctx, inst)
+	if err != nil {
+		return err
+	}
+	return writeModUpdates(stdout, updates)
+}
+
+// writeModUpdates prints what each jar is and what could replace it.
+func writeModUpdates(out io.Writer, updates []game.ModUpdate) error {
+	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "FILE\tNAME\tCURRENT\tLATEST\tCHANNEL\tSTATUS")
+	if len(updates) == 0 {
+		fmt.Fprintln(tw, "  (no mods installed)")
+		return tw.Flush()
+	}
+	for _, update := range updates {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
+			orDash(update.File), orDash(update.Name), orDash(update.Current),
+			orDash(update.Latest), orDash(update.Channel), orDash(update.Status))
+	}
+	return tw.Flush()
 }
 
 // addMod appends one id to the list while the server is stopped.

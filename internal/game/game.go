@@ -126,6 +126,21 @@ type ModFinder interface {
 	FindMods(ctx context.Context, inst instance.Instance, query string, limit int) ([]ModChoice, error)
 }
 
+// ModUpdate compares one installed jar with the newest build the server can run.
+type ModUpdate struct {
+	File    string
+	Name    string
+	Current string
+	Latest  string
+	Channel string
+	Status  string
+}
+
+// ModUpdater lists the installed jars and whether a newer build exists.
+type ModUpdater interface {
+	OutdatedMods(ctx context.Context, inst instance.Instance) ([]ModUpdate, error)
+}
+
 // WorldResetter can discard a game's generated world data so the next start
 // creates a new world from the generation settings the player already owns.
 type WorldResetter interface {

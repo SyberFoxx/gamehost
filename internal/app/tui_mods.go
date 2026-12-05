@@ -140,6 +140,34 @@ func lobbyModRemove(name, ref string, workshop bool) (string, error) {
 	return fmt.Sprintf("removed %s %s from %s", kind, ref, inst.Name), nil
 }
 
+// lobbyModOutdated compares the installed jars with the published builds.
+func lobbyModOutdated(name string) ([]tui.ModUpdate, error) {
+	_, inst, err := loadInstance(name)
+	if err != nil {
+		return nil, err
+	}
+	updater, err := modUpdater(inst)
+	if err != nil {
+		return nil, err
+	}
+	updates, err := updater.OutdatedMods(context.Background(), inst)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]tui.ModUpdate, 0, len(updates))
+	for _, update := range updates {
+		out = append(out, tui.ModUpdate{
+			File:    update.File,
+			Name:    update.Name,
+			Current: update.Current,
+			Latest:  update.Latest,
+			Channel: update.Channel,
+			Status:  update.Status,
+		})
+	}
+	return out, nil
+}
+
 // lobbyModSearch asks Modrinth for the mods this instance can run.
 func lobbyModSearch(name, query string) ([]tui.ModChoice, error) {
 	_, inst, err := loadInstance(name)

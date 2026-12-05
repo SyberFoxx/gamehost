@@ -204,13 +204,24 @@ type ModChoice struct {
 	Downloads int64
 }
 
+// ModUpdate compares one installed jar with the newest published build.
+type ModUpdate struct {
+	File    string
+	Name    string
+	Current string
+	Latest  string
+	Channel string
+	Status  string
+}
+
 // ModsBackend manages the mod list of a server that loads mods from a file or
 // from a folder of jars.
 type ModsBackend struct {
-	List   func(name string) (Mods, error)
-	Add    func(name, ref, version string, workshop bool) (string, error)
-	Remove func(name, ref string, workshop bool) (string, error)
-	Search func(name, query string) ([]ModChoice, error)
+	List     func(name string) (Mods, error)
+	Add      func(name, ref, version string, workshop bool) (string, error)
+	Remove   func(name, ref string, workshop bool) (string, error)
+	Search   func(name, query string) ([]ModChoice, error)
+	Outdated func(name string) ([]ModUpdate, error)
 }
 
 // AdminBackend manages the server's admin list.
@@ -284,6 +295,7 @@ func (b Backend) validate() error {
 	need("Mods.Add", b.Mods.Add != nil)
 	need("Mods.Remove", b.Mods.Remove != nil)
 	need("Mods.Search", b.Mods.Search != nil)
+	need("Mods.Outdated", b.Mods.Outdated != nil)
 	need("Service.Status", b.Service.Status != nil)
 	need("Service.Install", b.Service.Install != nil)
 	need("Service.Uninstall", b.Service.Uninstall != nil)

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/syberfoxx/gamehost/internal/game"
 	"github.com/syberfoxx/gamehost/internal/instance"
@@ -226,7 +227,7 @@ func (s *modInstallState) add(ctx context.Context, release Release) error {
 		case DepIncompatible:
 			return fmt.Errorf("%s is incompatible with %s", dep.ProjectID, release.Name)
 		case DepOptional:
-			s.notes = append(s.notes, "optional: "+dep.ProjectID)
+			s.notes = append(s.notes, "optional: "+s.dependencyName(ctx, dep.ProjectID))
 		case DepEmbedded:
 			// The jar already carries it.
 		}
@@ -259,6 +260,17 @@ func (s *modInstallState) add(ctx context.Context, release Release) error {
 	s.installs++
 	s.installed = append(s.installed, release.Name+" "+release.Version)
 	return nil
+}
+
+// dependencyName is the friendly name of an optional project, falling back to
+// its id when the index cannot answer.
+func (s *modInstallState) dependencyName(ctx context.Context, id string) string {
+	if namer, ok := s.source.(ProjectNamer); ok {
+		if name, err := namer.ProjectName(ctx, id); err == nil && name != "" {
+			return name
+		}
+	}
+	return id
 }
 
 // releaseSideNote refuses a client-only project and reports an unknown side.
@@ -462,4 +474,84 @@ func (r Runner) FindMods(ctx context.Context, inst instance.Instance, query stri
 		})
 	}
 	return out, nil
+}
+
+// OutdatedMods compares every installed jar with the newest build Modrinth
+// publishes for this server. It is read-only: it never downloads or deletes.
+func (r Runner) OutdatedMods(ctx context.Context, inst instance.Instance) ([]game.ModUpdate, error) {
+	loader, gameVersion, err := modTarget(inst)
+	if err != nil {
+		return nil, err
+	}
+	mods, err := ScanDir(modsPath(inst))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	source := r.source()
+	index, ok := source.(ModIndex)
+	if !ok {
+		return nil, fmt.Errorf("the mod index cannot identify the installed jars")
+	}
+	if _, err := Identify(ctx, mods, index); err != nil {
+		return nil, fmt.Errorf("identify the installed mods: %w", err)
+	}
+
+	filter := Filter{Game: gameVersion, Loader: loader}
+	updates := make([]game.ModUpdate, 0, len(mods))
+	for _, mod := range mods {
+		update := game.ModUpdate{
+			File:    mod.File,
+			Name:    modName(mod),
+			Current: mod.Version,
+			Status:  "not on Modrinth",
+		}
+		if mod.Remote == nil {
+			updates = append(updates, update)
+			continue
+		}
+
+		stable, stableErr := source.Release(ctx, mod.Remote.Project, filter)
+		anyBuild, anyErr := source.Release(ctx, mod.Remote.Project, Filter{Game: gameVersion, Loader: loader, Any: true})
+		installedAt := time.Time{}
+		if history, ok := source.(ReleaseHistory); ok {
+			if notes, err := history.History(ctx, mod.Remote.Project, filter); err == nil {
+				for _, note := range notes {
+					if note.Version == mod.Version {
+						installedAt = note.Published
+						break
+					}
+				}
+			}
+		}
+
+		switch {
+		case stableErr == nil && stable.Version == mod.Version:
+			update.Status = "ok"
+			update.Channel = stable.Channel
+		case anyErr == nil && anyBuild.Version == mod.Version:
+			update.Status = "ok"
+			update.Channel = anyBuild.Channel
+		case stableErr == nil && !installedAt.IsZero() && stable.Published.After(installedAt):
+			update.Status = "update"
+			update.Latest = stable.Version
+			update.Channel = stable.Channel
+		case anyErr == nil && !installedAt.IsZero() && anyBuild.Published.After(installedAt):
+			update.Status = "update"
+			update.Latest = anyBuild.Version
+			update.Channel = anyBuild.Channel
+		case stableErr == nil || anyErr == nil:
+			if installedAt.IsZero() {
+				update.Status = "unknown build"
+			} else {
+				update.Status = "ahead"
+			}
+		default:
+			update.Status = "no release"
+		}
+		updates = append(updates, update)
+	}
+	return updates, nil
 }

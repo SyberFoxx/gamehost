@@ -220,6 +220,10 @@ func (f *fake) backend() Backend {
 				f.record("mod search " + name + " " + query)
 				return nil, f.err
 			},
+			Outdated: func(name string) ([]ModUpdate, error) {
+				f.record("mod outdated " + name)
+				return nil, f.err
+			},
 		},
 		Admins: AdminBackend{
 			List: func(name string) ([]Admin, error) {
@@ -1193,5 +1197,32 @@ func TestModSearchInstallsSelected(t *testing.T) {
 	}
 	if added != "jei@" {
 		t.Errorf("added = %q, want the slug with no version pin", added)
+	}
+}
+
+// covers the update report and the key that opens it
+func TestModsFolderUpdates(t *testing.T) {
+	t.Parallel()
+
+	m := newMods(context.Background(), ModsBackend{}, Item{Name: "mc"}).(*mods)
+	m.Update(modsMsg{list: Mods{Folder: true}})
+
+	msg := m.key(press("u"))()
+	push, ok := msg.(pushMsg)
+	if !ok {
+		t.Fatalf("u did not push a screen: %T", msg)
+	}
+	updates, ok := push.screen.(*modUpdates)
+	if !ok {
+		t.Fatalf("pushed %T, want the update report", push.screen)
+	}
+	updates.busy = false
+	updates.updates = []ModUpdate{{File: "jei.jar", Current: "1.0.0", Latest: "2.0.0", Channel: "release", Status: "update"}}
+
+	view := updates.View(120, 40)
+	for _, want := range []string{"jei.jar", "1.0.0", "2.0.0", "release", "update"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("update view is missing %q:\n%s", want, view)
+		}
 	}
 }

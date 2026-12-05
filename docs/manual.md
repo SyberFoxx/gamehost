@@ -247,13 +247,16 @@ gamehost mods add mi-mundo jei               # baja el último release y sus dep
 gamehost mods add mi-mundo ./mi-mod.jar      # un jar que ya tenés
 gamehost mods add mi-mundo jei --version 15.2.0.27
 gamehost mods list mi-mundo                  # archivo, id, versión, lado y estado
+gamehost mods outdated mi-mundo              # qué tiene un build más nuevo publicado
 gamehost mods remove mi-mundo jei.jar
 ```
 
 `mods add` y `mods remove` piden el servidor parado. Un mod solo de cliente se rechaza con un
 mensaje; uno que no declara lado se instala con aviso. `mods list --offline` no consulta Modrinth y
 deja el lado como `unknown` en vez de inventarlo. En el TUI, la pantalla `Mods` muestra la misma
-tabla: `a` agrega, `s` busca e instala y `d` borra el jar seleccionado.
+tabla: `a` agrega, `s` busca e instala, `u` revisa builds nuevos y `d` borra el jar
+seleccionado. `mods outdated` no descarga ni borra nada: solo compara lo instalado con lo publicado
+(último release y último build de cualquier canal).
 
 Para pasarle el modpack a un amigo:
 

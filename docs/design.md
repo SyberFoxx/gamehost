@@ -296,6 +296,16 @@ version scheme changed since the driver was first planned:
   alternatives. The scan joins the list with `||`, and `satisfies` now evaluates the alternatives
   left to right, so a jar such as JEI, whose `breaks` names `mezz_config_gui`, is read instead of
   failing the whole manifest.
+- A standalone jar-in-jar wrapper such as MezzConfig ships no manifest of its own: its
+  `META-INF/jarjar/` holds the real mod. `ReadMod` falls back to the first inner manifest, so the
+  wrapper is identified, checked and listed as the mod it carries, and NeoForge loads it as a
+  game library with the inner mod inside.
+- `mods outdated` is read-only. It identifies each installed jar by hash, reads the newest release
+  and the newest build of any channel, and compares them with the installed version's publication
+  date from the project history. A jar at the newest release or newest build is `ok`; a newer
+  release is `update` with the release channel; a newer beta is `update` with the beta channel; a
+  jar newer than everything published is `ahead`; an unrecognised build is `unknown build`; a jar
+  Modrinth does not know is `not on Modrinth`. The lobby opens the same report with `u`.
 - A second add of the same project replaces it in one step: the new jar is downloaded and verified
   under a staging name first, then renamed into place, and only then are the older jars of the same
   mod id (or the same Modrinth project) removed. A local jar goes through the same placement, so the

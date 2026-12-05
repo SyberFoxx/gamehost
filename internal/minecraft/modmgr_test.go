@@ -2,17 +2,23 @@ package minecraft
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/syberfoxx/gamehost/internal/game"
 	"github.com/syberfoxx/gamehost/internal/instance"
 )
 
 // fakeModSource is an in-memory index and CDN for the manager tests.
 type fakeModSource struct {
 	releases   map[string]Release
+	any        map[string]Release
+	history    map[string][]ReleaseNote
+	names      map[string]string
 	bodies     map[string][]byte
 	lookup     map[string]Remote
 	choices    []Choice
@@ -24,13 +30,29 @@ func (f *fakeModSource) Search(context.Context, string, Filter, int) ([]Choice, 
 	return f.choices, nil
 }
 
-func (f *fakeModSource) Release(_ context.Context, ref string, _ Filter) (Release, error) {
+func (f *fakeModSource) Release(_ context.Context, ref string, filter Filter) (Release, error) {
 	f.resolved = append(f.resolved, ref)
+	if filter.Any {
+		if release, ok := f.any[ref]; ok {
+			return release, nil
+		}
+	}
 	release, ok := f.releases[ref]
 	if !ok {
 		return Release{}, ErrNoRelease
 	}
 	return release, nil
+}
+
+func (f *fakeModSource) ProjectName(_ context.Context, id string) (string, error) {
+	if name, ok := f.names[id]; ok {
+		return name, nil
+	}
+	return "", fmt.Errorf("no name for %s", id)
+}
+
+func (f *fakeModSource) History(_ context.Context, ref string, _ Filter) ([]ReleaseNote, error) {
+	return f.history[ref], nil
 }
 
 func (f *fakeModSource) Download(_ context.Context, release Release, target string) error {
@@ -347,5 +369,97 @@ func TestInstallModDependencyMayBeBeta(t *testing.T) {
 	}
 	if files := modFiles(t, inst); len(files) != 2 {
 		t.Errorf("files = %v, want the mod and its beta dependency", files)
+	}
+}
+
+// covers an optional dependency reported by its name
+func TestInstallModOptionalDependencyByName(t *testing.T) {
+	t.Parallel()
+
+	source := &fakeModSource{
+		releases: map[string]Release{
+			"jei": {Project: "P1", Name: "JEI", Version: "1.0.0", File: "jei.jar", URL: "https://cdn/jei.jar", Side: SideBoth,
+				Dependencies: []Dependency{{ProjectID: "P9", Kind: DepOptional}}},
+		},
+		bodies: map[string][]byte{"https://cdn/jei.jar": jarBytes(t, map[string][]byte{"META-INF/mods.toml": forgeManifest("jei", "1.0.0")})},
+		names:  map[string]string{"P9": "JourneyMap"},
+	}
+	inst := modTestInstance(t, PublisherForge, "1.20.1", "47.2.0")
+
+	result, err := Runner{Source: source}.InstallMod(context.Background(), inst, "jei", "")
+	if err != nil {
+		t.Fatalf("InstallMod() error = %v", err)
+	}
+	if !strings.Contains(result.Note, "optional: JourneyMap") {
+		t.Errorf("note = %q, want the project name", result.Note)
+	}
+}
+
+// covers the outdated check: an update, an up-to-date build, a build ahead of
+// the index and a jar Modrinth does not know
+func TestOutdatedMods(t *testing.T) {
+	t.Parallel()
+
+	inst := modTestInstance(t, PublisherForge, "1.20.1", "47.2.0")
+	dir := filepath.Join(inst.DataDir, "mods")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeJarBytes(t, dir, "old.jar", map[string][]byte{"META-INF/mods.toml": forgeManifest("oldmod", "1.0.0")})
+	writeJarBytes(t, dir, "new.jar", map[string][]byte{"META-INF/mods.toml": forgeManifest("newmod", "2.0.0")})
+	writeJarBytes(t, dir, "ahead.jar", map[string][]byte{"META-INF/mods.toml": forgeManifest("aheadmod", "5.0.0")})
+	writeJarBytes(t, dir, "local.jar", map[string][]byte{"META-INF/mods.toml": forgeManifest("localmod", "1.0.0")})
+
+	mods, err := ScanDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := map[string]Remote{}
+	for _, mod := range mods {
+		if mod.ID == "localmod" {
+			continue
+		}
+		lookup[mod.SHA512] = Remote{Project: "P-" + mod.ID, Slug: mod.ID}
+	}
+
+	day := func(n int) time.Time { return time.Date(2026, 1, n, 0, 0, 0, 0, time.UTC) }
+	source := &fakeModSource{
+		lookup: lookup,
+		releases: map[string]Release{
+			"P-oldmod":   {Version: "2.0.0", Channel: "release", Published: day(2)},
+			"P-newmod":   {Version: "1.0.0", Channel: "release", Published: day(1)},
+			"P-aheadmod": {Version: "2.0.0", Channel: "release", Published: day(1)},
+		},
+		any: map[string]Release{
+			"P-oldmod":   {Version: "2.0.0", Channel: "release", Published: day(2)},
+			"P-newmod":   {Version: "2.0.0", Channel: "beta", Published: day(2)},
+			"P-aheadmod": {Version: "2.0.0", Channel: "release", Published: day(1)},
+		},
+		history: map[string][]ReleaseNote{
+			"P-oldmod":   {{Version: "1.0.0", Published: day(1)}},
+			"P-newmod":   {{Version: "2.0.0", Published: day(2)}},
+			"P-aheadmod": {{Version: "5.0.0", Published: day(9)}},
+		},
+	}
+
+	updates, err := Runner{Source: source}.OutdatedMods(context.Background(), inst)
+	if err != nil {
+		t.Fatalf("OutdatedMods() error = %v", err)
+	}
+	byFile := map[string]game.ModUpdate{}
+	for _, update := range updates {
+		byFile[update.File] = update
+	}
+	if got := byFile["old.jar"]; got.Status != "update" || got.Latest != "2.0.0" || got.Channel != "release" {
+		t.Errorf("old.jar = %+v", got)
+	}
+	if got := byFile["new.jar"]; got.Status != "ok" {
+		t.Errorf("new.jar = %+v", got)
+	}
+	if got := byFile["ahead.jar"]; got.Status != "ahead" {
+		t.Errorf("ahead.jar = %+v", got)
+	}
+	if got := byFile["local.jar"]; got.Status != "not on Modrinth" {
+		t.Errorf("local.jar = %+v", got)
 	}
 }

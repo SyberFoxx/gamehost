@@ -451,3 +451,34 @@ func TestSatisfiesAlternatives(t *testing.T) {
 		}
 	}
 }
+
+// covers a standalone jar-in-jar wrapper, the shape MezzConfig ships
+func TestReadModJarJarWrapper(t *testing.T) {
+	t.Parallel()
+
+	inner := jarBytes(t, map[string][]byte{"META-INF/mods.toml": []byte(`modLoader="javafml"
+loaderVersion="[47,)"
+[[mods]]
+modId="mezz_config"
+version="0.7.1"
+[[dependencies.mezz_config]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.20.1]"
+`)})
+	dir := t.TempDir()
+	writeJarBytes(t, dir, "mezz_config-standalone.jar", map[string][]byte{
+		"META-INF/jarjar/mezz_config-0.7.1.jar": inner,
+	})
+
+	mod, err := ReadMod(filepath.Join(dir, "mezz_config-standalone.jar"))
+	if err != nil {
+		t.Fatalf("ReadMod() error = %v", err)
+	}
+	if mod.ID != "mezz_config" || mod.Version != "0.7.1" || mod.Loader != LoaderForge {
+		t.Errorf("mod = %+v", mod)
+	}
+	if issues := mod.Check(Target{Game: "1.20.1", Kind: LoaderForge}); len(issues) != 0 {
+		t.Errorf("issues = %v", issues)
+	}
+}

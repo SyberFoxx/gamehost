@@ -23,7 +23,8 @@ boundaries recorded here are the future chain.
   server does not load it"`. `server_only`, `server_only_client_optional` and
   `dedicated_server_only` are accepted. `unknown` is accepted with a note that the side is unknown.
 - **S5.** Required dependencies are installed too, recursively, bounded to 64 downloads per
-  command. `optional` dependencies are reported, never installed. `incompatible` dependencies are a
+  command. A required dependency takes its newest published build even when it is a beta: the
+  chosen mod explicitly needs it, and refusing it would make the mod impossible to install. `optional` dependencies are reported, never installed. `incompatible` dependencies are a
   refusal. `embedded` dependencies are already inside the jar and are skipped. A dependency already
   installed (same project id) is not downloaded again, and a cycle terminates.
 - **S6.** Every download is verified against the `sha512` the API publishes and written with the
@@ -58,6 +59,21 @@ boundaries recorded here are the future chain.
   the same change.
 - **S15.** A mod whose manifest has no side keeps the honest behaviour already shipped: with
   `--offline` it is `unknown`, and the private status says so.
+- **S16.** Forge and NeoForge load the jars the manager installs. The check is a real boot of each
+  loader with JEI installed, read from the server log (the mod list and `Done`), not an assumption
+  from the shared install path.
+- **S17.** A jar that carries no top-level manifest but holds the real mod under `META-INF/jarjar/`
+  (the standalone MezzConfig) is read as its inner mod: id, name, version and loader come from
+  there, so the jar is listed, checked and installed like any other mod instead of being refused
+  as "not a mod".
+- **S18.** An optional dependency is reported by the project name Modrinth publishes, with its id
+  as the fallback when the index cannot answer. The note never blocks the install.
+- **S19.** `mods outdated <server>` is read-only and never downloads or deletes. It compares each
+  installed jar with the newest release and the newest build of any channel, using the installed
+  version's publication date from the project history: `ok` at the newest release or newest build,
+  `update` with the channel of the newer build, `ahead` when the jar is newer than everything
+  published, `unknown build` when the index cannot place it, and `not on Modrinth` for a local jar.
+  The lobby shows the same report with `u`.
 
 ## Tasks
 
@@ -69,9 +85,29 @@ boundaries recorded here are the future chain.
 | T4 | Lobby: Minecraft mods screen with list, add, search and remove | S12 | inline | done | 2cc1792 |
 | T5 | Docs: design contract and the manual's Minecraft section | S14 | inline | done | 2cc1792 |
 | T6 | Live verification against the public API and a real server instance | S2, S3, S4, S5, S6 | inline | done | 2cc1792 |
+| T7 | Boot Forge 1.20.1 and NeoForge 1.21.1 with the installed jars | S16 | inline | done | pending |
+| T8 | Read a standalone jar-in-jar wrapper as its inner mod | S17 | inline | done | pending |
+| T9 | Report optional dependencies by name | S18 | inline | done | pending |
+| T10 | Outdated check in the CLI and the lobby | S19 | inline | done | pending |
 
 ## Log
 
+- L11. T7 done with two real boots: Forge 1.20.1 (build 47.2.0) started with JEI 15.56.0.205,
+  logged `Forge mod loading ... 47.2.0`, corrected JEI's server config and printed `Done (8.758s)!`.
+  NeoForge 1.21.1 (21.1.268) started with JEI 19.64.0.455 and MezzConfig, found both in the mods
+  folder locator, loaded `mezz_config` from the jar-in-jar wrapper and printed `Done (3.021s)!`.
+  The NeoForge boot is also the check that the wrapper is installable.
+- L12. T8 done after that boot failed the first time: MezzConfig ships as a standalone wrapper with
+  no top-level manifest, only `META-INF/jarjar/mezz_config-...jar`, and the manager refused it as
+  "not a mod". `ReadMod` now falls back to the first inner manifest, which is the mod NeoForge
+  loads; the wrapper is identified as `mezz_config` 0.7.1 and `mods list` no longer marks it
+  broken.
+- L13. T9 done: the optional dependency of JEI (`BOHUKqOz`) is reported as `optional:
+  MezzConfigGUI` through a one-method `ProjectNamer` seam; the id stays as the fallback.
+- L14. T10 done: `mods outdated` after a real downgrade (Forge JEI 15.56.0.205 -> 15.49.0.200)
+  printed `15.49.0.200 -> 15.56.0.205 release update`; the NeoForge instance, already at the newest
+  release, printed `ok` even though a newer beta exists, and the MezzConfig wrapper compared as
+  `0.7.1 beta ok`.
 - L10. T6 done on a real Fabric 1.20.1 instance: after `mods add jei` and `mods add rei`, the
   install brought the Fabric server jar, the first boot loaded the installed jars (JEI 15.75.0.244
   and the Fabric API modules appear in the mod list), printed `Done (9.850s)!` and kept port 25599;

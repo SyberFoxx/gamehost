@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // ErrNoRelease reports a project that publishes nothing this server can run.
@@ -59,9 +60,31 @@ type Release struct {
 	URL     string
 	SHA512  string
 	Side    string
+	// Channel is release, beta or alpha; Published is when it went out.
+	Channel   string
+	Published time.Time
 	// MissingSide says the index declared no side for this project.
 	MissingSide  bool
 	Dependencies []Dependency
+}
+
+// ReleaseNote is one published build, without the files, which is what the
+// outdated check needs to compare the installed version with the published one.
+type ReleaseNote struct {
+	Version   string
+	Channel   string
+	Published time.Time
+}
+
+// ReleaseHistory lists every published build the server can run.
+type ReleaseHistory interface {
+	History(ctx context.Context, ref string, filter Filter) ([]ReleaseNote, error)
+}
+
+// ProjectNamer resolves a project id to the name a person reads, which is what
+// an optional dependency shows instead of an opaque base62 id.
+type ProjectNamer interface {
+	ProjectName(ctx context.Context, id string) (string, error)
 }
 
 // Source is the mod index the manager reads. Modrinth implements it; a
