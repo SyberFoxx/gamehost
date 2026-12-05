@@ -85,10 +85,10 @@ boundaries recorded here are the future chain.
 | T4 | Lobby: Minecraft mods screen with list, add, search and remove | S12 | inline | done | 2cc1792 |
 | T5 | Docs: design contract and the manual's Minecraft section | S14 | inline | done | 2cc1792 |
 | T6 | Live verification against the public API and a real server instance | S2, S3, S4, S5, S6 | inline | done | 2cc1792 |
-| T7 | Boot Forge 1.20.1 and NeoForge 1.21.1 with the installed jars | S16 | inline | done | pending |
-| T8 | Read a standalone jar-in-jar wrapper as its inner mod | S17 | inline | done | pending |
-| T9 | Report optional dependencies by name | S18 | inline | done | pending |
-| T10 | Outdated check in the CLI and the lobby | S19 | inline | done | pending |
+| T7 | Boot Forge 1.20.1 and NeoForge 1.21.1 with the installed jars | S16 | inline | done | d6abcbb |
+| T8 | Read a standalone jar-in-jar wrapper as its inner mod | S17 | inline | done | d6abcbb |
+| T9 | Report optional dependencies by name | S18 | inline | done | d6abcbb |
+| T10 | Outdated check in the CLI and the lobby | S19 | inline | done | d6abcbb |
 
 ## Log
 
