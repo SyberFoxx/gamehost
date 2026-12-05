@@ -64,14 +64,21 @@ boundaries recorded here are the future chain.
 | ID | Task | Specs | Route | Status | Commit |
 | --- | --- | --- | --- | --- | --- |
 | T1 | Provider interface and the Modrinth client: search, project, versions, download | S1, S2, S3, S13 | inline | done | 8d9a70e |
-| T2 | Minecraft mod manager: list, install with dependencies, replace, remove | S4, S5, S6, S7, S9, S10 | inline | done | pending |
-| T3 | CLI: list, add, remove, search for Minecraft through the generic commands | S8, S9, S10, S11 | inline | done | pending |
-| T4 | Lobby: Minecraft mods screen with list, add, search and remove | S12 | inline | done | pending |
-| T5 | Docs: design contract and the manual's Minecraft section | S14 | inline | done | pending |
-| T6 | Live verification against the public API and a real server instance | S2, S3, S4, S5, S6 | inline | pending | |
+| T2 | Minecraft mod manager: list, install with dependencies, replace, remove | S4, S5, S6, S7, S9, S10 | inline | done | e4603c7 |
+| T3 | CLI: list, add, remove, search for Minecraft through the generic commands | S8, S9, S10, S11 | inline | done | 2cc1792 |
+| T4 | Lobby: Minecraft mods screen with list, add, search and remove | S12 | inline | done | 2cc1792 |
+| T5 | Docs: design contract and the manual's Minecraft section | S14 | inline | done | 2cc1792 |
+| T6 | Live verification against the public API and a real server instance | S2, S3, S4, S5, S6 | inline | done | 2cc1792 |
 
 ## Log
 
+- L10. T6 done on a real Fabric 1.20.1 instance: after `mods add jei` and `mods add rei`, the
+  install brought the Fabric server jar, the first boot loaded the installed jars (JEI 15.75.0.244
+  and the Fabric API modules appear in the mod list), printed `Done (9.850s)!` and kept port 25599;
+  `stop` ended it cleanly. The same instance showed `mods remove` by slug removing a jar whose mod
+  id is different (`rei` -> `roughlyenoughitems`). Forge 1.20.1 installed its own JEI jar. The
+  remaining live gap is a Forge or NeoForge boot with the downloaded mods: the install path is
+  shared, but only the Fabric boot was observed.
 - L5. T2 done. The manager keeps jars in `<datadir>/mods`, reads the folder once, installs required
   projects before the mod that asks for them, refuses a client-only project, replaces the older jar
   of the same id or project only after the new one is verified, and removes one jar by file name,
