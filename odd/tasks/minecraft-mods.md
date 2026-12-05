@@ -92,7 +92,7 @@ boundaries recorded here are the future chain.
 | T8 | Read a standalone jar-in-jar wrapper as its inner mod | S17 | inline | done | d6abcbb |
 | T9 | Report optional dependencies by name | S18 | inline | done | d6abcbb |
 | T10 | Outdated check in the CLI and the lobby | S19 | inline | done | d6abcbb |
-| T11 | One request per mod, parallel, with the lobby notice | S20 | inline | done | pending |
+| T11 | One request per mod, parallel, with the lobby notice | S20 | inline | done | 206bae0 |
 
 ## Log
 
