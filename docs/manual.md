@@ -256,7 +256,9 @@ mensaje; uno que no declara lado se instala con aviso. `mods list --offline` no 
 deja el lado como `unknown` en vez de inventarlo. En el TUI, la pantalla `Mods` muestra la misma
 tabla: `a` agrega, `s` busca e instala, `u` revisa builds nuevos y `d` borra el jar
 seleccionado. `mods outdated` no descarga ni borra nada: solo compara lo instalado con lo publicado
-(último release y último build de cualquier canal).
+(último release y último build de cualquier canal), con una consulta por mod. El TUI hace ese
+chequeo en segundo plano al abrir `Mods` y muestra `N update(s) available` debajo de la tabla, sin
+bloquear la pantalla.
 
 Para pasarle el modpack a un amigo:
 

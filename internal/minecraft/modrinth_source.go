@@ -155,13 +155,11 @@ func (m Modrinth) Release(ctx context.Context, ref string, filter Filter) (Relea
 	}, nil
 }
 
-// History lists every build the filter matches, whatever its channel.
+// History lists every build the filter matches, whatever its channel. It asks
+// for the project's versions directly, so the outdated check costs one request
+// per mod instead of a project lookup plus a version list.
 func (m Modrinth) History(ctx context.Context, ref string, filter Filter) ([]ReleaseNote, error) {
-	project, err := m.project(ctx, ref)
-	if err != nil {
-		return nil, err
-	}
-	versions, err := m.versions(ctx, m.get(), project.ID, filter)
+	versions, err := m.versions(ctx, m.get(), projectRef(ref), filter)
 	if err != nil {
 		return nil, err
 	}

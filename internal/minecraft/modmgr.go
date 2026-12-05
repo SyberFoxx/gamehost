@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/syberfoxx/gamehost/internal/game"
@@ -478,6 +479,8 @@ func (r Runner) FindMods(ctx context.Context, inst instance.Instance, query stri
 
 // OutdatedMods compares every installed jar with the newest build Modrinth
 // publishes for this server. It is read-only: it never downloads or deletes.
+// One request per mod is enough (the version list carries every channel), and
+// four run at a time, so a normal pack is answered in about a second.
 func (r Runner) OutdatedMods(ctx context.Context, inst instance.Instance) ([]game.ModUpdate, error) {
 	loader, gameVersion, err := modTarget(inst)
 	if err != nil {
@@ -498,60 +501,87 @@ func (r Runner) OutdatedMods(ctx context.Context, inst instance.Instance) ([]gam
 	if _, err := Identify(ctx, mods, index); err != nil {
 		return nil, fmt.Errorf("identify the installed mods: %w", err)
 	}
+	history, ok := source.(ReleaseHistory)
+	if !ok {
+		return nil, fmt.Errorf("the mod index has no release history")
+	}
 
 	filter := Filter{Game: gameVersion, Loader: loader}
-	updates := make([]game.ModUpdate, 0, len(mods))
-	for _, mod := range mods {
-		update := game.ModUpdate{
+	updates := make([]game.ModUpdate, len(mods))
+	const workers = 4
+	sem := make(chan struct{}, workers)
+	var wait sync.WaitGroup
+	for i := range mods {
+		mod := mods[i]
+		updates[i] = game.ModUpdate{
 			File:    mod.File,
 			Name:    modName(mod),
 			Current: mod.Version,
 			Status:  "not on Modrinth",
 		}
 		if mod.Remote == nil {
-			updates = append(updates, update)
 			continue
 		}
-
-		stable, stableErr := source.Release(ctx, mod.Remote.Project, filter)
-		anyBuild, anyErr := source.Release(ctx, mod.Remote.Project, Filter{Game: gameVersion, Loader: loader, Any: true})
-		installedAt := time.Time{}
-		if history, ok := source.(ReleaseHistory); ok {
-			if notes, err := history.History(ctx, mod.Remote.Project, filter); err == nil {
-				for _, note := range notes {
-					if note.Version == mod.Version {
-						installedAt = note.Published
-						break
-					}
-				}
-			}
-		}
-
-		switch {
-		case stableErr == nil && stable.Version == mod.Version:
-			update.Status = "ok"
-			update.Channel = stable.Channel
-		case anyErr == nil && anyBuild.Version == mod.Version:
-			update.Status = "ok"
-			update.Channel = anyBuild.Channel
-		case stableErr == nil && !installedAt.IsZero() && stable.Published.After(installedAt):
-			update.Status = "update"
-			update.Latest = stable.Version
-			update.Channel = stable.Channel
-		case anyErr == nil && !installedAt.IsZero() && anyBuild.Published.After(installedAt):
-			update.Status = "update"
-			update.Latest = anyBuild.Version
-			update.Channel = anyBuild.Channel
-		case stableErr == nil || anyErr == nil:
-			if installedAt.IsZero() {
-				update.Status = "unknown build"
-			} else {
-				update.Status = "ahead"
-			}
-		default:
-			update.Status = "no release"
-		}
-		updates = append(updates, update)
+		wait.Add(1)
+		go func(index int) {
+			defer wait.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			updates[index] = compareMod(ctx, history, mod, filter)
+		}(i)
 	}
+	wait.Wait()
 	return updates, nil
+}
+
+// compareMod is the read-only comparison of one jar with its published builds.
+func compareMod(ctx context.Context, history ReleaseHistory, mod Mod, filter Filter) game.ModUpdate {
+	update := game.ModUpdate{
+		File:    mod.File,
+		Name:    modName(mod),
+		Current: mod.Version,
+	}
+	notes, err := history.History(ctx, mod.Remote.Project, filter)
+	if err != nil {
+		update.Status = "check failed"
+		return update
+	}
+
+	var stable, newest ReleaseNote
+	var installedAt time.Time
+	for _, note := range notes {
+		if note.Channel == "release" && note.Published.After(stable.Published) {
+			stable = note
+		}
+		if newest.Version == "" || note.Published.After(newest.Published) {
+			newest = note
+		}
+		if sameVersion(note.Version, mod.Version) {
+			installedAt = note.Published
+		}
+	}
+
+	switch {
+	case sameVersion(stable.Version, mod.Version):
+		update.Status = "ok"
+		update.Channel = stable.Channel
+	case sameVersion(newest.Version, mod.Version):
+		update.Status = "ok"
+		update.Channel = newest.Channel
+	case stable.Version != "" && !installedAt.IsZero() && stable.Published.After(installedAt):
+		update.Status = "update"
+		update.Latest = stable.Version
+		update.Channel = stable.Channel
+	case newest.Version != "" && !installedAt.IsZero() && newest.Published.After(installedAt):
+		update.Status = "update"
+		update.Latest = newest.Version
+		update.Channel = newest.Channel
+	case stable.Version != "" || newest.Version != "":
+		// The installed version is not in the published history, so nothing
+		// here can say whether it is older or newer.
+		update.Status = "unknown build"
+	default:
+		update.Status = "no release"
+	}
+	return update
 }

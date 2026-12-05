@@ -1226,3 +1226,25 @@ func TestModsFolderUpdates(t *testing.T) {
 		}
 	}
 }
+
+// covers the background notice when a newer build exists
+func TestModsFolderShowsUpdateNotice(t *testing.T) {
+	t.Parallel()
+
+	backend := ModsBackend{
+		Outdated: func(string) ([]ModUpdate, error) {
+			return []ModUpdate{{Status: "update"}, {Status: "ok"}}, nil
+		},
+	}
+	m := newMods(context.Background(), backend, Item{Name: "mc"}).(*mods)
+	_, cmd := m.Update(modsMsg{list: Mods{Folder: true, Files: []ModFile{{File: "jei.jar"}}}})
+	if cmd == nil {
+		t.Fatal("the list did not start the update notice")
+	}
+	m.Update(cmd())
+
+	view := m.View(120, 40)
+	if !strings.Contains(view, "1 update(s) available") {
+		t.Errorf("the notice is missing:\n%s", view)
+	}
+}

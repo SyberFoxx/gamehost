@@ -482,3 +482,24 @@ version="0.7.1"
 		t.Errorf("issues = %v", issues)
 	}
 }
+
+// covers the manifest and index spellings of the same version
+func TestSameVersion(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		left, right string
+		want        bool
+	}{
+		{"9.2.14", "9.2.14+fabric", true},
+		{"1.20.1-85-FABRIC", "1.20.1-85-fabric", true},
+		{"0.92.13+1.20.1", "0.92.13+1.20.1", true},
+		{"15.56.0.205", "15.56.0.205", true},
+		{"9.2.14", "9.3.1+fabric", false},
+	}
+	for _, c := range cases {
+		if got := sameVersion(c.left, c.right); got != c.want {
+			t.Errorf("sameVersion(%q, %q) = %v, want %v", c.left, c.right, got, c.want)
+		}
+	}
+}

@@ -300,12 +300,16 @@ version scheme changed since the driver was first planned:
   `META-INF/jarjar/` holds the real mod. `ReadMod` falls back to the first inner manifest, so the
   wrapper is identified, checked and listed as the mod it carries, and NeoForge loads it as a
   game library with the inner mod inside.
-- `mods outdated` is read-only. It identifies each installed jar by hash, reads the newest release
-  and the newest build of any channel, and compares them with the installed version's publication
-  date from the project history. A jar at the newest release or newest build is `ok`; a newer
-  release is `update` with the release channel; a newer beta is `update` with the beta channel; a
-  jar newer than everything published is `ahead`; an unrecognised build is `unknown build`; a jar
-  Modrinth does not know is `not on Modrinth`. The lobby opens the same report with `u`.
+- `mods outdated` is read-only. One request per mod is enough: the project's version list already
+  carries every channel and each build's publication date, so the check costs one call per jar and
+  runs four at a time instead of a project lookup plus two release lookups per mod. A jar at the
+  newest release or newest build is `ok`; a newer release is `update` with the release channel; a
+  newer beta is `update` with the beta channel; a version the history cannot place is `unknown
+  build`; a jar Modrinth does not know is `not on Modrinth`; a failed lookup is `check failed` and
+  never hides the rest. The installed version is matched ignoring the loader suffix and case: a
+  manifest says `9.2.14` where the index says `9.2.14+fabric`, and `1.20.1-85-FABRIC` is the same
+  build as `1.20.1-85-fabric`. The lobby counts the updates behind the table and shows one line when there
+  are any, and `u` opens the full report.
 - A second add of the same project replaces it in one step: the new jar is downloaded and verified
   under a staging name first, then renamed into place, and only then are the older jars of the same
   mod id (or the same Modrinth project) removed. A local jar goes through the same placement, so the

@@ -71,9 +71,12 @@ boundaries recorded here are the future chain.
 - **S19.** `mods outdated <server>` is read-only and never downloads or deletes. It compares each
   installed jar with the newest release and the newest build of any channel, using the installed
   version's publication date from the project history: `ok` at the newest release or newest build,
-  `update` with the channel of the newer build, `ahead` when the jar is newer than everything
-  published, `unknown build` when the index cannot place it, and `not on Modrinth` for a local jar.
-  The lobby shows the same report with `u`.
+  `update` with the channel of the newer build, `unknown build` when the index cannot place it,
+  `not on Modrinth` for a local jar and `check failed` when that one lookup fails. The lobby shows
+  the same report with `u`.
+- **S20.** The check is a notice, never an automatic update. It costs one request per installed jar,
+  at most four in flight, and the lobby draws the table first and adds a count line when the answer
+  arrives, so opening `Mods` never waits for Modrinth.
 
 ## Tasks
 
@@ -89,9 +92,22 @@ boundaries recorded here are the future chain.
 | T8 | Read a standalone jar-in-jar wrapper as its inner mod | S17 | inline | done | d6abcbb |
 | T9 | Report optional dependencies by name | S18 | inline | done | d6abcbb |
 | T10 | Outdated check in the CLI and the lobby | S19 | inline | done | d6abcbb |
+| T11 | One request per mod, parallel, with the lobby notice | S20 | inline | done | pending |
 
 ## Log
 
+- L15. T11 done after the user asked for a notice rather than an automatic update, and for a faster
+  check. The old check made up to six requests per mod (a project lookup and two release lookups,
+  plus the history); the project's version list already carries every channel and publication date,
+  so the history goes straight to `/project/{id|slug}/version` and the check is one request per mod,
+  four at a time. The lobby starts that check behind the table and shows `N update(s) available · u`
+  when it answers; the table never waits. The `ahead` status disappeared with the faster algorithm
+  because a published history can no longer prove it, and a failed lookup now marks only that row
+  as `check failed`. A version matches the index ignoring the loader suffix and case, because the
+  first live run marked Architectury, Cloth Config, JourneyMap and Patchouli `unknown build` only
+  because their manifest said `9.2.14` or `1.20.1-85-FABRIC` where Modrinth said
+  `9.2.14+fabric` and `1.20.1-85-fabric`. After the fix, seven installed jars checked in 0.486 s
+  and all read `ok`.
 - L11. T7 done with two real boots: Forge 1.20.1 (build 47.2.0) started with JEI 15.56.0.205,
   logged `Forge mod loading ... 47.2.0`, corrected JEI's server config and printed `Done (8.758s)!`.
   NeoForge 1.21.1 (21.1.268) started with JEI 19.64.0.455 and MezzConfig, found both in the mods

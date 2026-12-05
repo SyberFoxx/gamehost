@@ -426,19 +426,28 @@ func TestOutdatedMods(t *testing.T) {
 	source := &fakeModSource{
 		lookup: lookup,
 		releases: map[string]Release{
-			"P-oldmod":   {Version: "2.0.0", Channel: "release", Published: day(2)},
+			"P-oldmod":   {Version: "2.0.0+fabric", Channel: "release", Published: day(2)},
 			"P-newmod":   {Version: "1.0.0", Channel: "release", Published: day(1)},
 			"P-aheadmod": {Version: "2.0.0", Channel: "release", Published: day(1)},
 		},
 		any: map[string]Release{
-			"P-oldmod":   {Version: "2.0.0", Channel: "release", Published: day(2)},
+			"P-oldmod":   {Version: "2.0.0+fabric", Channel: "release", Published: day(2)},
 			"P-newmod":   {Version: "2.0.0", Channel: "beta", Published: day(2)},
 			"P-aheadmod": {Version: "2.0.0", Channel: "release", Published: day(1)},
 		},
 		history: map[string][]ReleaseNote{
-			"P-oldmod":   {{Version: "1.0.0", Published: day(1)}},
-			"P-newmod":   {{Version: "2.0.0", Published: day(2)}},
-			"P-aheadmod": {{Version: "5.0.0", Published: day(9)}},
+			"P-oldmod": {
+				{Version: "1.0.0", Channel: "release", Published: day(1)},
+				{Version: "2.0.0+fabric", Channel: "release", Published: day(2)},
+				{Version: "2.5.0", Channel: "beta", Published: day(3)},
+			},
+			"P-newmod": {
+				{Version: "1.0.0", Channel: "release", Published: day(1)},
+				{Version: "2.0.0", Channel: "beta", Published: day(2)},
+			},
+			"P-aheadmod": {
+				{Version: "2.0.0", Channel: "release", Published: day(1)},
+			},
 		},
 	}
 
@@ -450,13 +459,13 @@ func TestOutdatedMods(t *testing.T) {
 	for _, update := range updates {
 		byFile[update.File] = update
 	}
-	if got := byFile["old.jar"]; got.Status != "update" || got.Latest != "2.0.0" || got.Channel != "release" {
+	if got := byFile["old.jar"]; got.Status != "update" || !sameVersion(got.Latest, "2.0.0") || got.Channel != "release" {
 		t.Errorf("old.jar = %+v", got)
 	}
 	if got := byFile["new.jar"]; got.Status != "ok" {
 		t.Errorf("new.jar = %+v", got)
 	}
-	if got := byFile["ahead.jar"]; got.Status != "ahead" {
+	if got := byFile["ahead.jar"]; got.Status != "unknown build" {
 		t.Errorf("ahead.jar = %+v", got)
 	}
 	if got := byFile["local.jar"]; got.Status != "not on Modrinth" {

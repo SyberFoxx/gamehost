@@ -41,6 +41,7 @@ type mods struct {
 	rows   []modRow
 	cursor int
 	err    string
+	notice string
 	busy   bool
 }
 
@@ -86,6 +87,10 @@ func (m *mods) Update(msg tea.Msg) (screen, tea.Cmd) {
 		m.err = ""
 		m.list = msg.list
 		m.rebuild()
+		if m.list.Folder {
+			// The check runs behind the list, so opening the screen stays fast.
+			return m, m.noticeUpdates()
+		}
 		return m, nil
 
 	case resultMsg:
@@ -98,6 +103,14 @@ func (m *mods) Update(msg tea.Msg) (screen, tea.Cmd) {
 
 	case removeModMsg:
 		return m, m.runRemove(msg.ref, msg.workshop)
+
+	case modUpdatesNoticeMsg:
+		if msg.count == 0 {
+			m.notice = ""
+		} else {
+			m.notice = fmt.Sprintf("%d update(s) available · u", msg.count)
+		}
+		return m, nil
 	}
 	return m, nil
 }
@@ -259,6 +272,25 @@ func (m *mods) search() tea.Cmd {
 	})
 }
 
+// noticeUpdates counts the jars with a newer published build, in the
+// background, so the table appears without waiting for Modrinth.
+func (m *mods) noticeUpdates() tea.Cmd {
+	backend, name := m.backend, m.item.Name
+	return func() tea.Msg {
+		updates, err := backend.Outdated(name)
+		if err != nil {
+			return modUpdatesNoticeMsg{}
+		}
+		count := 0
+		for _, update := range updates {
+			if update.Status == "update" {
+				count++
+			}
+		}
+		return modUpdatesNoticeMsg{count: count}
+	}
+}
+
 // updates opens the read-only report of newer published builds.
 func (m *mods) updates() tea.Cmd {
 	if m.busy {
@@ -334,6 +366,9 @@ func (m *mods) View(width, _ int) string {
 		}
 		for i, row := range m.rows {
 			body += m.rowView(i, row.label) + "\n"
+		}
+		if m.notice != "" {
+			body += "\n" + dimStyle.Render(m.notice) + "\n"
 		}
 	} else {
 		body += dimStyle.Render("workshop items") + "\n"
@@ -615,4 +650,9 @@ func (m *modUpdates) Keys() []KeyHelp {
 		{"r", "check again", "gamehost mods outdated " + m.item.Name},
 		{"esc", "close the report", "gamehost mods list " + m.item.Name},
 	}
+}
+
+// modUpdatesNoticeMsg carries the update count shown under the jar table.
+type modUpdatesNoticeMsg struct {
+	count int
 }

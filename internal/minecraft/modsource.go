@@ -95,6 +95,19 @@ type Source interface {
 	Download(ctx context.Context, release Release, target string) error
 }
 
+// sameVersion compares two build numbers the way the jars spell them: a
+// manifest often drops the loader suffix the index adds (9.2.14 against
+// 9.2.14+fabric) and the case of a suffix is not stable.
+func sameVersion(left, right string) bool {
+	return strings.EqualFold(buildless(left), buildless(right))
+}
+
+// buildless drops the +metadata suffix a version may carry.
+func buildless(version string) string {
+	base, _, _ := strings.Cut(version, "+")
+	return strings.TrimSpace(base)
+}
+
 // projectRef turns a slug, an id or a Modrinth URL into the id the API takes.
 func projectRef(ref string) string {
 	ref = strings.TrimSpace(ref)
