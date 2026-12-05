@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"sort"
 )
@@ -34,12 +35,23 @@ type Modrinth struct {
 	// Get and Post are optional; nil uses the public API over HTTPS.
 	Get  func(ctx context.Context, url string) ([]byte, error)
 	Post func(ctx context.Context, url string, body []byte) ([]byte, error)
+	// Open is optional; nil streams from the public CDN over HTTPS.
+	Open func(ctx context.Context, url string) (io.ReadCloser, error)
 }
 
 // NewModrinth returns a client for the public API.
 func NewModrinth() Modrinth {
 	fetch := HTTPFetcher{}
-	return Modrinth{Get: fetch.Get, Post: fetch.Post}
+	opener := HTTPOpener{}
+	return Modrinth{Get: fetch.Get, Post: fetch.Post, Open: opener.Open}
+}
+
+// get returns the JSON reader, falling back to the public API.
+func (m Modrinth) get() func(context.Context, string) ([]byte, error) {
+	if m.Get != nil {
+		return m.Get
+	}
+	return HTTPFetcher{}.Get
 }
 
 // Lookup returns the remote data of the jars whose sha512 is known. A hash the

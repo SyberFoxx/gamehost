@@ -1,0 +1,90 @@
+# Minecraft mod manager
+
+Feature: a Modrinth-backed mod manager for Minecraft servers, with the same commands and the same
+answers in the CLI and the lobby. Branch: `feat/minecraft-driver`. Runner: `go test -race ./...`.
+Delivery: commits on the current feature branch; no pull request until the user asks, and the slice
+boundaries recorded here are the future chain.
+
+## Specs
+
+- **S1.** Modrinth is the only provider in this feature. The code must talk to it through a small
+  provider interface so a CurseForge provider can be added later without touching the commands, the
+  lobby or the manager. Nothing may hardcode a project list, a slug table or a version map: every
+  answer comes from the live API.
+- **S2.** A mod is only offered when it publishes a version for **this server's** Minecraft version
+  and loader. Fabric servers ask Modrinth for `fabric`; Forge for `forge`; NeoForge for `neoforge`.
+  A vanilla or Paper server has no mod loader and must refuse the operation with a sentence that
+  says so, not with a generic failure.
+- **S3.** Version choice takes the newest `release` by `date_published`. When the project publishes
+  only `beta` or `alpha`, the command refuses and names those channels and the newest build instead
+  of silently installing an unstable one; `--version` pins an exact `version_number`.
+- **S4.** The server side decides. A project whose `environment` is client-only (`client_only`,
+  `client_only_server_optional`, `singleplayer_only`) is refused: `"<name> is client-only and a
+  server does not load it"`. `server_only`, `server_only_client_optional` and
+  `dedicated_server_only` are accepted. `unknown` is accepted with a note that the side is unknown.
+- **S5.** Required dependencies are installed too, recursively, bounded to 64 downloads per
+  command. `optional` dependencies are reported, never installed. `incompatible` dependencies are a
+  refusal. `embedded` dependencies are already inside the jar and are skipped. A dependency already
+  installed (same project id) is not downloaded again, and a cycle terminates.
+- **S6.** Every download is verified against the `sha512` the API publishes and written with the
+  same atomic replacement the installer uses. A mismatch or a network error leaves the mods folder
+  exactly as it was: no partial jar, no half-replaced version.
+- **S7.** Adding a mod that is already installed replaces it in one step: the new jar is downloaded
+  and verified first, then the old jar is removed and the new one renamed into place. A failure
+  before that point keeps the old jar working.
+- **S8.** `mods list <server>` prints one row per jar with the file name, the mod id, the name, the
+  version, the side and a status. The status is `ok`, or the first blocker the scanner reports
+  (`missing: <id>`, the game mismatch, the Java requirement). `--offline` skips Modrinth, so the
+  side reads `unknown` instead of pretending the jar declared it.
+- **S9.** `mods remove <server> <ref>` accepts a jar file name, a mod id from the jar metadata, a
+  Modrinth slug or a Modrinth project URL. It removes exactly one jar and says which one. When the
+  reference matches nothing it fails listing the installed ids. It requires a stopped server.
+- **S10.** `mods add <server> <ref> [--version <version_number>]` accepts a Modrinth slug, a project
+  id, a Modrinth project URL or a local `.jar` path. A local jar is copied like any other mod (installed through the same
+  verification path, with its own hash) and needs no network. Add and remove require a stopped
+  server, like the other games' mod commands.
+- **S11.** `mods search <server> <query>` asks Modrinth for projects filtered by this server's
+  Minecraft version and loader, newest first, and prints slug, name, side and downloads. It is
+  read-only: it never touches the instance. `--limit` defaults to 10 and is capped at 25.
+- **S12.** The lobby offers the same three operations for Minecraft: a list with the same columns,
+  an add field that accepts the same references, and removing the selected row with a confirmation.
+  Search is a row on the same screen that shows its results and installs the selected one. The TUI
+  parses nothing and never writes to stdout; it calls backend functions that reuse the CLI helpers.
+- **S13.** The provider is injectable: unit tests drive the manager and the commands with a fake
+  provider and a temp directory, never the network. The live API is exercised only by the manual
+  verification recorded in the log.
+- **S14.** `docs/design.md` records the Modrinth contract (endpoints, version rule, side rule,
+  dependencies, atomic write) and `docs/manual.md` gains its Minecraft section, including mods, in
+  the same change.
+- **S15.** A mod whose manifest has no side keeps the honest behaviour already shipped: with
+  `--offline` it is `unknown`, and the private status says so.
+
+## Tasks
+
+| ID | Task | Specs | Route | Status | Commit |
+| --- | --- | --- | --- | --- | --- |
+| T1 | Provider interface and the Modrinth client: search, project, versions, download | S1, S2, S3, S13 | inline | done | 8d9a70e |
+| T2 | Minecraft mod manager: list, install with dependencies, replace, remove | S4, S5, S6, S7, S9, S10 | inline | pending | |
+| T3 | CLI: list, add, remove, search for Minecraft through the generic commands | S8, S9, S10, S11 | inline | pending | |
+| T4 | Lobby: Minecraft mods screen with list, add, search and remove | S12 | inline | pending | |
+| T5 | Docs: design contract and the manual's Minecraft section | S14 | inline | pending | |
+| T6 | Live verification against the public API and a real server instance | S2, S3, S4, S5, S6 | inline | pending | |
+
+## Log
+
+- L4. T1 done: `Source` (Search, Release, Download) in `modsource.go`, the Modrinth client in
+  `modrinth_source.go`, and a verified atomic download shared with the installer's hash rule. The
+  client sends the User-Agent Modrinth requires, double-checks loader and game on the returned
+  versions, refuses beta-only projects, and accepts a slug, an id or a project URL. Unit tests cover
+  the search facets, the release choice, the pin, the URL parsing and the untouched target on a
+  sha512 mismatch. RED observed before the implementation, then green.
+
+- L1. "ok, vamos con lo primero los mods, una modstore,  crees que se pueda uno conectar a
+  curseforge? o solo sirve modrith para eso?"
+- L2. "arranca con modrinth solo seria bueno por ahora, luego nos preocupamos por curseforge".
+- L3. Decision, after checking the current CurseForge contract: CurseForge needs a per-user,
+  non-transferable API key, its CDN now requires that key for direct downloads, and authors can
+  forbid third-party distribution. Modrinth needs no key and covers search, versions,
+  dependencies, hashes and packs. This feature ships Modrinth behind a provider seam; CurseForge is
+  a later provider, not a rewrite. Checked 2026-12-05 against docs.curseforge.com,
+  support.curseforge.com and the CurseForge blog post from June 2026.
