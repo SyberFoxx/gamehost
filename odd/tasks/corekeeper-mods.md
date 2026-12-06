@@ -34,11 +34,11 @@ commits on the branch, one pull request.
 
 | Task | What | Specs | Route | Status | Commit |
 | --- | --- | --- | --- | --- | --- |
-| T1 | Core Keeper mods folder: list, install from zip/dir, remove | S1, S2, S3 | inline | done | |
-| T2 | Command output and `--version` refusal | S4 | inline | done | |
-| T3 | Lobby mods capabilities and Core Keeper add form | S5 | inline | done | |
-| T4 | Design, manual and help text | S6 | inline | done | |
-| T5 | Verification: unit, app and live load | S1-S6 | inline | done | |
+| T1 | Core Keeper mods folder: list, install from zip/dir, remove | S1, S2, S3 | inline | done | a527d7a |
+| T2 | Command output and `--version` refusal | S4 | inline | done | a527d7a |
+| T3 | Lobby mods capabilities and Core Keeper add form | S5 | inline | done | a527d7a |
+| T4 | Design, manual and help text | S6 | inline | done | a527d7a |
+| T5 | Verification: unit, app and live load | S1-S6 | inline | done | a527d7a |
 
 ## Log
 
@@ -64,3 +64,5 @@ commits on the branch, one pull request.
   .../files/CoreKeeperServer_Data/StreamingAssets/Mods/zzz-test`, and `mods remove` emptied the list.
 - L7. T3 done: the lobby lists, adds from a path and removes with the same helpers, and only shows
   search, updates, pack import and the version field when the game has them.
+- L8. T5 done: `go vet ./...` and `go test -race ./...` are green, and the live server loaded the
+  installed mod. The delivery is commit a527d7a on `feat/corekeeper-mods`.
