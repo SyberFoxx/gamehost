@@ -154,10 +154,20 @@ func (Runner) RemovePlayer(inst instance.Instance, list, name string) (bool, err
 	}
 }
 
-// playerUUID is the UUID the server will use: the Mojang profile when premium
-// accounts are on, the offline one otherwise.
+// playerUUID is the UUID the server will use for this instance.
 func playerUUID(ctx context.Context, inst instance.Instance, name string) (string, error) {
-	if inst.Minecraft == nil || !inst.Minecraft.OnlineMode {
+	online := inst.Minecraft != nil && inst.Minecraft.OnlineMode
+	return PlayerUUID(ctx, name, online)
+}
+
+// PlayerUUID is the UUID the server uses in one account mode: the Mojang
+// profile when premium accounts are on, the offline one otherwise.
+func PlayerUUID(ctx context.Context, name string, online bool) (string, error) {
+	name = strings.TrimSpace(name)
+	if !playerNamePattern.MatchString(name) {
+		return "", fmt.Errorf("player name %q must be 1-16 letters, digits or _: %w", name, instance.ErrInvalid)
+	}
+	if !online {
 		return offlineUUID(name), nil
 	}
 	body, err := (HTTPFetcher{}).Get(ctx, "https://api.mojang.com/users/profiles/minecraft/"+url.PathEscape(name))
@@ -171,6 +181,44 @@ func playerUUID(ctx context.Context, inst instance.Instance, name string) (strin
 		return "", fmt.Errorf("decode the Mojang profile of %q: %w", name, err)
 	}
 	return formatUUID(profile.ID)
+}
+
+// RewritePlayerUUIDs recomputes every stored name for one account mode. It
+// resolves every name before writing, so a failed lookup leaves both files as
+// they were.
+func (Runner) RewritePlayerUUIDs(ctx context.Context, inst instance.Instance, online bool) error {
+	whitelistPath := filepath.Join(inst.DataDir, WhitelistFile)
+	opsPath := filepath.Join(inst.DataDir, OpsFile)
+	whitelist, err := readWhitelist(whitelistPath)
+	if err != nil {
+		return err
+	}
+	ops, err := readOps(opsPath)
+	if err != nil {
+		return err
+	}
+	if len(whitelist) == 0 && len(ops) == 0 {
+		return nil
+	}
+
+	for i := range whitelist {
+		uuid, err := PlayerUUID(ctx, whitelist[i].Name, online)
+		if err != nil {
+			return fmt.Errorf("rewrite %s: %w", whitelist[i].Name, err)
+		}
+		whitelist[i].UUID = uuid
+	}
+	for i := range ops {
+		uuid, err := PlayerUUID(ctx, ops[i].Name, online)
+		if err != nil {
+			return fmt.Errorf("rewrite %s: %w", ops[i].Name, err)
+		}
+		ops[i].UUID = uuid
+	}
+	if err := writeWhitelist(whitelistPath, whitelist); err != nil {
+		return err
+	}
+	return writeOps(opsPath, ops)
 }
 
 // offlineUUID derives the UUID an offline-mode server assigns to a name.

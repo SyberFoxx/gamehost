@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -33,7 +34,7 @@ func writePack(t *testing.T, index string, overrides map[string]string) string {
 	}
 	add("modrinth.index.json", index)
 	for name, body := range overrides {
-		add("overrides/"+name, body)
+		add(name, body)
 	}
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
@@ -57,7 +58,12 @@ func TestImportPack(t *testing.T) {
 		{"path":"resourcepacks/x.zip","hashes":{"sha512":%q},"downloads":["https://cdn/x.zip"]}
 	],"dependencies":{"minecraft":"1.20.1","fabric-loader":"0.15.0"}}`, hash, hash, hash)
 
-	pack := writePack(t, index, map[string]string{"config/jei.toml": "enabled = true"})
+	pack := writePack(t, index, map[string]string{
+		"overrides/config/jei.toml":           "enabled = true",
+		"client-overrides/config/client.toml": "client = true",
+		"client-overrides/mods/sodium.jar":    "client-mod",
+		"server-overrides/config/server.toml": "server = true",
+	})
 	inst := modTestInstance(t, PublisherFabric, "1.20.1", "0.15.0")
 	runner := Runner{Open: bodyOpener{"https://cdn/jei.jar": body}.Open}
 
@@ -71,8 +77,22 @@ func TestImportPack(t *testing.T) {
 	if len(result.Skipped) != 1 || !strings.Contains(result.Skipped[0], "client-only") {
 		t.Errorf("skipped = %v", result.Skipped)
 	}
-	if len(result.Overrides) != 1 || result.Overrides[0] != "config/jei.toml" {
-		t.Errorf("overrides = %v", result.Overrides)
+	for _, want := range []string{"config/client.toml", "config/jei.toml", "config/server.toml"} {
+		if !slices.Contains(result.Overrides, want) {
+			t.Errorf("overrides = %v, missing %s", result.Overrides, want)
+		}
+	}
+	if slices.Contains(result.Overrides, "mods/sodium.jar") {
+		t.Errorf("a client-only mod was extracted: %v", result.Overrides)
+	}
+	clientOnly := false
+	for _, note := range result.Notes {
+		if strings.Contains(note, "sodium.jar") {
+			clientOnly = true
+		}
+	}
+	if !clientOnly {
+		t.Errorf("notes = %v, want the skipped client mod", result.Notes)
 	}
 	if got, err := os.ReadFile(filepath.Join(inst.DataDir, "config", "jei.toml")); err != nil || string(got) != "enabled = true" {
 		t.Errorf("override = %q, %v", got, err)
@@ -137,7 +157,7 @@ func TestImportPackRejectsEscapingOverride(t *testing.T) {
 	t.Parallel()
 
 	index := `{"game":"minecraft","files":[],"dependencies":{"minecraft":"1.20.1","fabric-loader":"0.15.0"}}`
-	pack := writePack(t, index, map[string]string{"../escape.txt": "no"})
+	pack := writePack(t, index, map[string]string{"overrides/../escape.txt": "no"})
 	inst := modTestInstance(t, PublisherFabric, "1.20.1", "0.15.0")
 
 	result, err := (Runner{}).ImportPack(context.Background(), inst, pack)

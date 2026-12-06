@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/syberfoxx/gamehost/internal/atomicfile"
@@ -166,48 +167,64 @@ func sameLoaderBuild(instanceBuild, packBuild string) bool {
 	return strings.HasSuffix(instanceBuild, "-"+packBuild) || strings.HasSuffix(packBuild, "-"+instanceBuild)
 }
 
-// extractOverrides copies overrides/ into the data directory, ignoring the
-// client overrides and refusing any entry that escapes it.
+// extractOverrides copies the pack's override trees into the data directory.
+// `overrides/` is the shared base, `client-overrides/` is applied on top (its
+// mods are client-only and are skipped, like the manager does), and
+// `server-overrides/` wins last. Any entry that escapes the data directory is
+// refused.
 func extractOverrides(reader *zip.Reader, dataDir string) ([]string, []string, error) {
 	root, err := filepath.Abs(dataDir)
 	if err != nil {
 		return nil, nil, err
 	}
-	var written, notes []string
-	for _, file := range reader.File {
-		if !strings.HasPrefix(file.Name, "overrides/") {
-			continue
-		}
-		rel := strings.TrimPrefix(file.Name, "overrides/")
-		rel = filepath.Clean(filepath.FromSlash(rel))
-		if rel == "." || rel == "" {
-			continue
-		}
-		target := filepath.Join(root, rel)
-		if target != root && !strings.HasPrefix(target, root+string(os.PathSeparator)) {
-			notes = append(notes, "refused override "+file.Name+": outside the data directory")
-			continue
-		}
-		if file.FileInfo().IsDir() {
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return written, notes, fmt.Errorf("create override directory %s: %w", rel, err)
+	// Later trees overwrite earlier ones, so the last write wins per path.
+	written := make(map[string]bool)
+	var notes []string
+	for _, tree := range []string{"overrides/", "client-overrides/", "server-overrides/"} {
+		for _, file := range reader.File {
+			if !strings.HasPrefix(file.Name, tree) {
+				continue
 			}
-			continue
+			rel := strings.TrimPrefix(file.Name, tree)
+			rel = filepath.Clean(filepath.FromSlash(rel))
+			if rel == "." || rel == "" {
+				continue
+			}
+			if tree == "client-overrides/" && strings.HasPrefix(filepath.ToSlash(rel), "mods/") {
+				notes = append(notes, "skipped client-only mod "+filepath.Base(rel))
+				continue
+			}
+			target := filepath.Join(root, rel)
+			if target != root && !strings.HasPrefix(target, root+string(os.PathSeparator)) {
+				notes = append(notes, "refused override "+file.Name+": outside the data directory")
+				continue
+			}
+			if file.FileInfo().IsDir() {
+				if err := os.MkdirAll(target, 0o755); err != nil {
+					return nil, notes, fmt.Errorf("create override directory %s: %w", rel, err)
+				}
+				continue
+			}
+			body, err := readEntryLimit(file, maxBody)
+			if err != nil {
+				notes = append(notes, "skipped override "+file.Name+": "+err.Error())
+				continue
+			}
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return nil, notes, fmt.Errorf("create override directory: %w", err)
+			}
+			if err := atomicfile.Replace(target, body, 0o644); err != nil {
+				return nil, notes, fmt.Errorf("write override %s: %w", rel, err)
+			}
+			written[filepath.ToSlash(rel)] = true
 		}
-		body, err := readEntryLimit(file, maxBody)
-		if err != nil {
-			notes = append(notes, "skipped override "+file.Name+": "+err.Error())
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return written, notes, fmt.Errorf("create override directory: %w", err)
-		}
-		if err := atomicfile.Replace(target, body, 0o644); err != nil {
-			return written, notes, fmt.Errorf("write override %s: %w", rel, err)
-		}
-		written = append(written, filepath.ToSlash(rel))
 	}
-	return written, notes, nil
+	names := make([]string, 0, len(written))
+	for name := range written {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names, notes, nil
 }
 
 // opener is the streaming client a pack download uses.
