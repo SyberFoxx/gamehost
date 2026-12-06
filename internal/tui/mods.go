@@ -87,7 +87,7 @@ func (m *mods) Update(msg tea.Msg) (screen, tea.Cmd) {
 		m.err = ""
 		m.list = msg.list
 		m.rebuild()
-		if m.list.Folder {
+		if m.list.Folder && m.list.Updates {
 			// The check runs behind the list, so opening the screen stays fast.
 			return m, m.noticeUpdates()
 		}
@@ -136,7 +136,7 @@ func (m *mods) rebuild() {
 	m.clamp()
 }
 
-// modFileLabel is the line a person reads for one jar.
+// modFileLabel is the line a person reads for one mod.
 func modFileLabel(file ModFile) string {
 	return fmt.Sprintf("%s  %s  %s  %s",
 		dashValue(file.File), dashValue(file.Version), dashValue(file.Side), dashValue(file.Status))
@@ -171,15 +171,15 @@ func (m *mods) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return m.add(true)
 	case "s":
-		if m.list.Folder {
+		if m.list.Folder && m.list.Search {
 			return m.search()
 		}
 	case "u":
-		if m.list.Folder {
+		if m.list.Folder && m.list.Updates {
 			return m.updates()
 		}
 	case "i":
-		if m.list.Folder {
+		if m.list.Folder && m.list.Import {
 			return m.importPack()
 		}
 	case "r":
@@ -224,20 +224,25 @@ func (m *mods) add(workshop bool) tea.Cmd {
 	})
 }
 
-// addFolder opens the form for a Modrinth mod or a local jar.
+// addFolder opens the form for a mod index entry, a local jar or a folder mod.
 func (m *mods) addFolder() tea.Cmd {
 	if m.busy {
 		return nil
 	}
 	backend, name := m.backend, m.item.Name
+	hint := m.list.AddHint
+	if hint == "" {
+		hint = "a Modrinth slug or URL, or the path of a jar"
+	}
+	fields := []formField{textField("ref", "Mod", hint, "")}
+	if m.list.Versions {
+		fields = append(fields, textField("version", "Version", "an exact version, empty takes the newest release", ""))
+	}
 	return push(&form{
-		ctx:   m.ctx,
-		title: "Add mod · " + name,
-		cli:   "gamehost mods add " + name,
-		fields: []formField{
-			textField("ref", "Mod", "a Modrinth slug or URL, or the path of a jar", ""),
-			textField("version", "Version", "an exact version, empty takes the newest release", ""),
-		},
+		ctx:    m.ctx,
+		title:  "Add mod · " + name,
+		cli:    "gamehost mods add " + name,
+		fields: fields,
 		submit: func(values map[string]string) (string, screen, error) {
 			ref := strings.TrimSpace(values["ref"])
 			if ref == "" {
@@ -432,12 +437,24 @@ func (m *mods) rowView(index int, label string) string {
 }
 
 // footer is the key line.
+// footer lists the shortcuts the loaded game actually has.
 func (m *mods) footer() string {
 	if m.busy {
 		return dimStyle.Render("working…")
 	}
 	if m.list.Folder {
-		return dimStyle.Render("↑↓ move    a add    s search    u updates    i import    d remove    r reload    esc back    ? help")
+		parts := []string{"↑↓ move", "a add"}
+		if m.list.Search {
+			parts = append(parts, "s search")
+		}
+		if m.list.Updates {
+			parts = append(parts, "u updates")
+		}
+		if m.list.Import {
+			parts = append(parts, "i import")
+		}
+		parts = append(parts, "d remove", "r reload", "esc back", "? help")
+		return dimStyle.Render(strings.Join(parts, "    "))
 	}
 	return dimStyle.Render("↑↓ move    a add mod    w add workshop    d remove    r reload    esc back    ? help")
 }
@@ -445,14 +462,24 @@ func (m *mods) footer() string {
 // Keys describes the mod shortcuts.
 func (m *mods) Keys() []KeyHelp {
 	if m.list.Folder {
-		return []KeyHelp{
-			{"a", "add a mod from Modrinth or a jar", "gamehost mods add " + m.item.Name},
-			{"s", "search Modrinth", "gamehost mods search " + m.item.Name},
-			{"u", "check for newer builds", "gamehost mods outdated " + m.item.Name},
-			{"i", "import a .mrpack", "gamehost mods import " + m.item.Name},
-			{"d", "remove the selected jar", "gamehost mods remove " + m.item.Name},
-			{"r", "reload the list", "gamehost mods list " + m.item.Name},
+		add := "add a mod from Modrinth or a jar"
+		if !m.list.Versions {
+			add = "add a mod from a .zip or a folder"
 		}
+		keys := []KeyHelp{{"a", add, "gamehost mods add " + m.item.Name}}
+		if m.list.Search {
+			keys = append(keys, KeyHelp{"s", "search the mod index", "gamehost mods search " + m.item.Name})
+		}
+		if m.list.Updates {
+			keys = append(keys, KeyHelp{"u", "check for newer builds", "gamehost mods outdated " + m.item.Name})
+		}
+		if m.list.Import {
+			keys = append(keys, KeyHelp{"i", "import a .mrpack", "gamehost mods import " + m.item.Name})
+		}
+		return append(keys,
+			KeyHelp{"d", "remove the selected mod", "gamehost mods remove " + m.item.Name},
+			KeyHelp{"r", "reload the list", "gamehost mods list " + m.item.Name},
+		)
 	}
 	return []KeyHelp{
 		{"a", "add a mod id", "gamehost mods add " + m.item.Name},

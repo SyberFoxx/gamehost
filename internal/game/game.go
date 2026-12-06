@@ -82,7 +82,7 @@ type ModStore interface {
 	SaveMods(inst instance.Instance, mods Mods) error
 }
 
-// ModFile is one jar a file-based mod game loads.
+// ModFile is one file or folder a folder-based mod game loads.
 type ModFile struct {
 	File    string
 	ID      string
@@ -113,8 +113,10 @@ type ModChoice struct {
 	Downloads int64
 }
 
-// ModManager manages the jars a server loads from a folder. The games whose
-// server reads an id list implement ModStore instead.
+// ModManager manages the mod files a server loads from a folder: jars for
+// Minecraft, one folder per mod for Core Keeper. ref is a jar, a Modrinth
+// slug or URL, or a local path, whichever the driver understands. The games
+// whose server reads an id list implement ModStore instead.
 type ModManager interface {
 	InstalledMods(ctx context.Context, inst instance.Instance, offline bool) ([]ModFile, error)
 	InstallMod(ctx context.Context, inst instance.Instance, ref, version string) (ModInstall, error)

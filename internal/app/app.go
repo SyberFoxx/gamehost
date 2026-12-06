@@ -86,11 +86,13 @@ admin subcommands:
   admin remove <name> <id>
 
 mods subcommands:
-  mods list <name> [--offline]          (minecraft lists the jars it loads)
+  mods list <name> [--offline]          (folder mods and workshop mods)
   mods add <name> <id> [--workshop]     (steam workshop games)
   mods add <name> <slug|url|jar> [--version V]   (minecraft)
+  mods add <name> <path.zip|dir>        (corekeeper loads one folder per mod)
   mods remove <name> <id> [--workshop]  (steam workshop games)
   mods remove <name> <file|id|slug>     (minecraft)
+  mods remove <name> <folder|name>      (corekeeper)
   mods search <name> <query> [--limit N]         (minecraft)
   mods outdated <name>                           (minecraft)
   mods import <name> <pack.mrpack>               (minecraft)

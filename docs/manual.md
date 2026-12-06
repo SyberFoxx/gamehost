@@ -113,6 +113,27 @@ Los amigos entran con el **game id** de `status`. Flags útiles:
 - `--mode normal|hard|creative|casual` y `--seed`.
 - `--game-id` para fijar un id concreto (15–28 caracteres sin `Y y x 0 O`).
 
+#### Mods
+
+El servidor dedicado carga los mods desde `CoreKeeperServer_Data/StreamingAssets/Mods/`: una carpeta
+por mod, cada una con su `ModManifest.json`. gamehost administra esa carpeta:
+
+```bash
+gamehost mods add partidita ~/Descargas/core-lib.zip
+gamehost mods list partidita
+gamehost mods remove partidita CoreLib
+```
+
+`mods add` acepta un `.zip` —con `ModManifest.json` en la raíz o dentro de una única carpeta— o una
+carpeta; el servidor tiene que estar parado y un mod que ya estaba se reemplaza en un solo paso. Un mod
+solo de cliente puede impedir que arranque el servidor y las dependencias no se instalan solas: mirá la
+página del mod antes de agregarlo.
+
+No hay búsqueda ni descarga automática porque la API de mod.io pide una clave de usuario y sin ella
+responde `401`. Descargá el `.zip` desde <https://mod.io/g/corekeeper> y pasalo a `mods add`. En el TUI,
+`Mods` lista, agrega con la ruta del archivo y quita; no muestra búsqueda ni actualizaciones porque el
+juego no las tiene.
+
 ### Don't Starve Together
 
 Offline (solo LAN, sin token), con cuevas:

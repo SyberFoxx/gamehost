@@ -208,7 +208,7 @@ func runModsAdd(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "added %s %s -> %s\n", result.Name, result.Version, result.File)
+		fmt.Fprintf(stdout, "added %s -> %s\n", installLabel(result), result.File)
 		if len(result.Dependencies) > 0 {
 			fmt.Fprintf(stdout, "dependencies: %s\n", strings.Join(result.Dependencies, ", "))
 		}
@@ -241,6 +241,14 @@ func runModsAdd(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	}
 	fmt.Fprintf(stdout, "%s %s %s on %s\n", action, kind, id, inst.Name)
 	return nil
+}
+
+// installLabel names one installed mod, with its version when the file has one.
+func installLabel(result game.ModInstall) string {
+	if result.Version == "" {
+		return result.Name
+	}
+	return result.Name + " " + result.Version
 }
 
 // runModsOutdated compares the installed jars with the newest published build.

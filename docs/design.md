@@ -29,7 +29,8 @@ every one of them).
 **Non-goals (for now)**
 
 - Docker or Podman orchestration.
-- Mod management (mod.io).
+- Automatic mod.io downloads: the API needs a user key, so `mods add` installs a downloaded `.zip`
+  or folder.
 - Discord webhooks and metrics. Scheduled jobs are limited to the backup window described below.
 - A third game driver before the first two are solid.
 - A mouse-driven UI. The lobby is keyboard-only; a terminal multiplexer that sends clicks does not
@@ -56,6 +57,7 @@ the widely used container image.
 | Session log line | `Started session with info: <id>` |
 | World data | directory passed with `-datapath`; without it, a `DedicatedServer` subfolder of the normal save location |
 | Files inside `-datapath` | `ServerConfig.json`, `Admins.json`, `mods/`, `modloader/`, world saves |
+| Mods | `<install>/CoreKeeperServer_Data/StreamingAssets/Mods/<folder>`, one `ModManifest.json` per mod at the folder root |
 | Player count | default `8`; the shipped guide warns that raising it may make sessions unstable |
 
 Launch flags:
@@ -108,6 +110,14 @@ Verified end to end on 2026-11-06 (Nobara Linux 44, x86_64, 12 cores, 30 GB RAM,
 - The data directory holds `ServerConfig.json`, `Admins.json`, `PlayerBans.json`, `mods/`,
   `modloader/` and `worlds/0.world.gzip`; that answers the layout question this section used to
   leave open.
+- The mod loader reads `<install>/CoreKeeperServer_Data/StreamingAssets/Mods/`: a folder with only
+  `ModManifest.json` made the log print `loaded mod zzz-test at .../StreamingAssets/Mods/zzz-test`.
+  The data directory's `mods/README.txt` says "MODS ARE NOT LOADED FROM HERE" (it holds
+  configuration), and `modloader/config.json` carries `disabledMods` and `preferredLoadOrder`; a
+  `disabledMods` entry did not stop the folder from loading, so the manager adds and removes folders
+  instead of editing that file.
+- `https://api.mod.io/v1/games/@corekeeper/mods` answers `401` without a user `api_key`, which is
+  why automatic downloads stay out and `mods add` takes a local `.zip` or folder.
 - `doctor` reports `platform`, `data root`, `steamcmd` and `display` as `ok` on the desktop session.
 - The lobby drove the same operations in a real pty: the install stream showed SteamCMD lines, a
   backup created through the retention form landed in `backups/`, and the panel answered on
@@ -322,6 +332,16 @@ version scheme changed since the driver was first planned:
   and an optional version, `s` searches and installs the selected hit, `d` confirms the selected
   jar. The results screen pushes on top of the query form and closes both on success, so the list is
   visible again and reloaded.
+- A folder game whose mods are not jars goes through the same `ModManager`: `mods add` takes a local
+  `.zip` or folder, `mods list` prints the folder, name, version, side and status, and `mods remove`
+  matches the folder or the manifest name. Core Keeper installs into
+  `<install>/CoreKeeperServer_Data/StreamingAssets/Mods/<mod>` after refusing a zip without
+  `ModManifest.json` at its root or inside one top-level folder, an entry that escapes the folder or
+  a symbolic link; the replacement is staged and renamed into place, so a failed install keeps the
+  previous mod. A folder carrying the same manifest name under another name is replaced as well, so a
+  manual install cannot leave two copies loading. `--version` is refused because the file carries its
+  own version, and the lobby hides search, updates, pack import and the version field, which the game
+  does not have.
 - NeoForge and Forge install through their own installer, run once as
   `java -jar <installer> --installServer .`: it writes `libraries/`, `run.sh`, `run.bat` and
   `user_jvm_args.txt`, and the launch is `java <heap> @user_jvm_args.txt @<args file> nogui`. Those
