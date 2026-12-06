@@ -32,8 +32,8 @@ const (
 	SideUnknown = "unknown"
 )
 
-// ErrNotAMod reports a jar without a fabric.mod.json at its root.
-var ErrNotAMod = errors.New("no fabric.mod.json")
+// ErrNotAMod reports a jar with none of the manifests a loader reads.
+var ErrNotAMod = errors.New("no mod metadata: the jar has no fabric.mod.json, mods.toml or mcmod.info")
 
 // builtinDependencies are the ids the loader provides itself, so a mod
 // depending on one is never "missing".
@@ -45,10 +45,18 @@ var builtinDependencies = map[string]bool{
 	"java":          true,
 	// The loader bundles MixinExtras and exposes it as a mod of its own.
 	"mixinextras": true,
+	// A Forge or NeoForge mod depends on the loader that way.
+	"forge":    true,
+	"neoforge": true,
 }
 
 // maxManifest caps the metadata read from one jar.
 const maxManifest = 1 << 20
+
+// maxNested caps one jar bundled inside another. Fabric API and the Forge
+// jar-in-jar packages ship real jars here, so the cap is far larger than the
+// metadata one and still bounded.
+const maxNested = 32 << 20
 
 // Mod is one jar found in a mods folder.
 type Mod struct {
@@ -80,6 +88,9 @@ type Mod struct {
 	// Remote is what Modrinth says about this jar, nil when it did not answer.
 	Remote *Remote
 
+	// Loader is fabric, forge or neoforge, taken from the manifest found.
+	Loader string
+
 	// Problem is why the jar could not be read; empty for a readable mod.
 	Problem string
 }
@@ -94,7 +105,8 @@ func ScanDir(dir string) ([]Mod, error) {
 
 	mods := make([]Mod, 0, len(entries))
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".jar") {
+		// Dotfiles are staging or editor leftovers, never mods the server reads.
+		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || !strings.EqualFold(filepath.Ext(entry.Name()), ".jar") {
 			continue
 		}
 		mod, err := ReadMod(filepath.Join(dir, entry.Name()))
@@ -117,7 +129,7 @@ func ScanDir(dir string) ([]Mod, error) {
 	return mods, nil
 }
 
-// ReadMod reads the Fabric metadata of one jar.
+// ReadMod reads the manifest of one jar and the ids of the jars it bundles.
 func ReadMod(path string) (Mod, error) {
 	reader, err := zip.OpenReader(path)
 	if err != nil {
@@ -125,50 +137,118 @@ func ReadMod(path string) (Mod, error) {
 	}
 	defer func() { _ = reader.Close() }()
 
+	mod, err := manifestMod(&reader.Reader)
+	if err != nil {
+		// A standalone jar-in-jar wrapper has no top-level manifest; the mod
+		// it carries is the one the loader installs.
+		if !errors.Is(err, ErrNotAMod) {
+			return Mod{}, err
+		}
+		inner := jarJarMods(&reader.Reader)
+		if len(inner) == 0 {
+			return Mod{}, err
+		}
+		mod = inner[0]
+	}
+	mod.File = filepath.Base(path)
+	if mod.Loader == LoaderFabric {
+		readNested(&reader.Reader, &mod)
+	} else {
+		readJarJar(&reader.Reader, &mod)
+	}
+	return mod, nil
+}
+
+// manifestMod reads the manifest a jar declares, without following the jars
+// bundled inside it.
+func manifestMod(reader *zip.Reader) (Mod, error) {
+	entries := make(map[string]*zip.File, len(reader.File))
 	for _, file := range reader.File {
-		if file.Name != "fabric.mod.json" {
+		entries[file.Name] = file
+	}
+
+	for _, manifest := range modManifests {
+		file, ok := entries[manifest.path]
+		if !ok {
 			continue
 		}
 		body, err := readEntry(file)
 		if err != nil {
 			return Mod{}, err
 		}
-		mod, err := DecodeMod(body)
-		if err != nil {
-			return Mod{}, err
+		switch manifest.path {
+		case "fabric.mod.json":
+			return DecodeMod(body)
+		case "mcmod.info":
+			return decodeMcmodInfo(body)
+		default:
+			return decodeModsToml(body, manifest.loader)
 		}
-		mod.File = filepath.Base(path)
-		readNested(reader, &mod)
-		return mod, nil
 	}
 	return Mod{}, ErrNotAMod
 }
 
 // readEntry reads one zip entry with a cap, so a hostile jar cannot fill memory.
 func readEntry(file *zip.File) ([]byte, error) {
+	return readEntryLimit(file, maxManifest)
+}
+
+// readEntryLimit reads one zip entry up to limit bytes.
+func readEntryLimit(file *zip.File, limit int64) ([]byte, error) {
 	rc, err := file.Open()
 	if err != nil {
-		return nil, fmt.Errorf("open fabric.mod.json: %w", err)
+		return nil, fmt.Errorf("open %s: %w", file.Name, err)
 	}
 	defer func() { _ = rc.Close() }()
 
-	body, err := io.ReadAll(io.LimitReader(rc, maxManifest))
+	body, err := io.ReadAll(io.LimitReader(rc, limit))
 	if err != nil {
-		return nil, fmt.Errorf("read fabric.mod.json: %w", err)
+		return nil, fmt.Errorf("read %s: %w", file.Name, err)
 	}
 	return body, nil
 }
 
 // DecodeMod parses one fabric.mod.json body.
+// versionRanges is one range or a list of alternatives, which is what
+// fabric.mod.json allows for every dependency map.
+type versionRanges []string
+
+// UnmarshalJSON accepts a string or an array of strings.
+func (r *versionRanges) UnmarshalJSON(body []byte) error {
+	var one string
+	if err := json.Unmarshal(body, &one); err == nil {
+		*r = versionRanges{one}
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(body, &many); err != nil {
+		return fmt.Errorf("a version range must be a string or a list of strings")
+	}
+	*r = many
+	return nil
+}
+
+// flattenRanges joins the alternatives the loader allows into one predicate.
+func flattenRanges(in map[string]versionRanges) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for id, ranges := range in {
+		out[id] = strings.Join(ranges, " || ")
+	}
+	return out
+}
+
 func DecodeMod(body []byte) (Mod, error) {
 	var doc struct {
 		ID          string                     `json:"id"`
 		Name        string                     `json:"name"`
 		Version     string                     `json:"version"`
 		Environment string                     `json:"environment"`
-		Depends     map[string]string          `json:"depends"`
-		Breaks      map[string]string          `json:"breaks"`
-		Conflicts   map[string]string          `json:"conflicts"`
+		Depends     map[string]versionRanges   `json:"depends"`
+		Breaks      map[string]versionRanges   `json:"breaks"`
+		Conflicts   map[string]versionRanges   `json:"conflicts"`
 		Entrypoints map[string]json.RawMessage `json:"entrypoints"`
 		Provides    []providedID               `json:"provides"`
 		Jars        []struct {
@@ -186,10 +266,11 @@ func DecodeMod(body []byte) (Mod, error) {
 		ID:          doc.ID,
 		Name:        doc.Name,
 		Version:     doc.Version,
+		Loader:      LoaderFabric,
 		Environment: doc.Environment,
-		Depends:     doc.Depends,
-		Breaks:      doc.Breaks,
-		Conflicts:   doc.Conflicts,
+		Depends:     flattenRanges(doc.Depends),
+		Breaks:      flattenRanges(doc.Breaks),
+		Conflicts:   flattenRanges(doc.Conflicts),
 	}
 	if mod.Name == "" {
 		mod.Name = mod.ID
@@ -240,7 +321,7 @@ func (p *providedID) UnmarshalJSON(body []byte) error {
 
 // readNested reads the ids of the jars a bundle declares. Fabric API ships
 // dozens of modules that way, and only the nested manifests name them.
-func readNested(reader *zip.ReadCloser, mod *Mod) {
+func readNested(reader *zip.Reader, mod *Mod) {
 	if len(mod.nestedFiles) == 0 {
 		return
 	}
@@ -279,6 +360,45 @@ func readNested(reader *zip.ReadCloser, mod *Mod) {
 			mod.Nested = append(mod.Nested, module.Provides...)
 		}
 	}
+}
+
+// readJarJar records the ids of the jars a Forge or NeoForge mod bundles under
+// META-INF/jarjar, which is how those loaders carry a dependency inside a jar.
+func readJarJar(reader *zip.Reader, mod *Mod) {
+	for _, inner := range jarJarMods(reader) {
+		for _, id := range append([]string{inner.ID}, inner.Provides...) {
+			if id != "" {
+				mod.Nested = appendUnique(mod.Nested, id)
+			}
+		}
+	}
+}
+
+// jarJarMods reads the manifests of the jars a mod bundles under
+// META-INF/jarjar. A standalone wrapper such as MezzConfig carries no manifest
+// of its own, so its inner mod is the one that identifies it.
+func jarJarMods(reader *zip.Reader) []Mod {
+	var mods []Mod
+	for _, file := range reader.File {
+		if !strings.HasPrefix(file.Name, "META-INF/jarjar/") || !strings.HasSuffix(file.Name, ".jar") {
+			continue
+		}
+		body, err := readEntryLimit(file, maxNested)
+		if err != nil {
+			continue
+		}
+		nested, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+		if err != nil {
+			continue
+		}
+		inner, err := manifestMod(nested)
+		if err != nil {
+			continue
+		}
+		inner.File = filepath.Base(file.Name)
+		mods = append(mods, inner)
+	}
+	return mods
 }
 
 // countEntrypoints counts the items of one entrypoint list, which the format
@@ -343,8 +463,14 @@ func hashFile(path string) (string, error) {
 	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
-// Identify fills the remote data of every jar Modrinth knows.
-func Identify(ctx context.Context, mods []Mod, index Modrinth) (int, error) {
+// ModIndex is the hash lookup the scan uses. Modrinth implements it; a later
+// provider can join without the scan changing.
+type ModIndex interface {
+	Lookup(ctx context.Context, hashes []string) (map[string]Remote, error)
+}
+
+// Identify fills the remote data of every jar the index knows.
+func Identify(ctx context.Context, mods []Mod, index ModIndex) (int, error) {
 	hashes := make([]string, 0, len(mods))
 	for _, mod := range mods {
 		if mod.SHA512 != "" {
@@ -367,7 +493,10 @@ func Identify(ctx context.Context, mods []Mod, index Modrinth) (int, error) {
 type Target struct {
 	Game   string
 	Loader string
-	Java   int
+	// Kind is the loader the server runs: fabric, forge or neoforge. Empty
+	// skips the check, because a folder can be read without a server in mind.
+	Kind string
+	Java int
 }
 
 // Issue is one compatibility finding about a mod.
@@ -384,6 +513,18 @@ type Issue struct {
 func (m Mod) Check(target Target) []Issue {
 	if m.Problem != "" {
 		return []Issue{{Field: "jar", Text: m.Problem, Fatal: true}}
+	}
+
+	// A jar built for another loader cannot load, whatever its ranges say.
+	if target.Kind != "" && m.Loader != "" && m.Loader != target.Kind {
+		return []Issue{{
+			Field: "loader", Want: m.Loader, Have: target.Kind, Fatal: true,
+			Text: "is built for " + loaderName(m.Loader) + ", this server runs " + loaderName(target.Kind),
+		}}
+	}
+
+	if m.Loader == LoaderForge || m.Loader == LoaderNeoForge {
+		return m.checkModsToml(target)
 	}
 
 	var issues []Issue

@@ -1,7 +1,9 @@
 package minecraft
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,7 +21,12 @@ const eulaHeader = "#By changing the setting below to TRUE you are indicating yo
 
 // Runner is the launch, the startup files and the world reset of a Java server.
 // The optional behaviours hang off it because the registry asserts them there.
-type Runner struct{}
+type Runner struct {
+	// Source is the mod index; nil uses the public Modrinth.
+	Source Source
+	// Open streams a pack file; nil uses HTTPS.
+	Open func(ctx context.Context, url string) (io.ReadCloser, error)
+}
 
 // Launch starts the server jar with the Java the release needs.
 func (Runner) Launch(inst instance.Instance) (game.Launch, error) {
@@ -34,6 +41,27 @@ func (Runner) Launch(inst instance.Instance) (game.Launch, error) {
 	if err != nil {
 		return game.Launch{}, err
 	}
+	build := *inst.Minecraft
+	if build.Publisher == PublisherNeoForge || build.Publisher == PublisherForge {
+		if !loaderInstalled(inst) {
+			return game.Launch{}, fmt.Errorf("the %s libraries are missing, run: gamehost install %s", build.Publisher, inst.Name)
+		}
+		heapFlag := fmt.Sprintf("-Xmx%dM", heap)
+		if build.Publisher == PublisherForge && !forgeUsesArgs(build.Version) {
+			// Before 1.17 the installer wrote one jar and no argument file.
+			return game.Launch{
+				Path: java,
+				Args: []string{heapFlag, "-jar", forgeLauncherJar(build.Version, build.LoaderVersion), "nogui"},
+				Dir:  inst.DataDir,
+			}, nil
+		}
+		return game.Launch{
+			Path: java,
+			Args: []string{heapFlag, "@user_jvm_args.txt", "@" + loaderArgs(build), "nogui"},
+			Dir:  inst.DataDir,
+		}, nil
+	}
+
 	jar := filepath.Join(inst.InstallDir, JarName)
 	if _, err := os.Stat(jar); err != nil {
 		return game.Launch{}, fmt.Errorf("server jar missing, run: gamehost install %s: %w", inst.Name, err)
@@ -93,6 +121,13 @@ func writeProperties(inst instance.Instance) error {
 	}
 	if inst.World.Seed != "" {
 		values["level-seed"] = inst.World.Seed
+	}
+	// The extra keys come last, so a managed key always wins even if an old
+	// instance file predates the validation.
+	for key, value := range inst.Minecraft.Properties {
+		if _, managed := values[key]; !managed {
+			values[key] = value
+		}
 	}
 
 	path := filepath.Join(inst.DataDir, PropertiesName)

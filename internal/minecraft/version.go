@@ -16,13 +16,16 @@ func satisfies(predicate, version string) bool {
 		return true
 	}
 	have := parseVersion(version)
-	for _, term := range strings.Fields(predicate) {
-		if term == "||" {
-			// The loader's syntax has no operator precedence to model here:
-			// treat the rest as a separate alternative is out of scope, and a
-			// mod that needs it is reported as unverified instead.
-			return false
+	// An array of ranges is joined with || by the decoder.
+	if strings.Contains(predicate, "||") {
+		for _, alternative := range strings.Split(predicate, "||") {
+			if satisfies(strings.TrimSpace(alternative), version) {
+				return true
+			}
 		}
+		return false
+	}
+	for _, term := range strings.Fields(predicate) {
 		if !matchTerm(term, have) {
 			return false
 		}

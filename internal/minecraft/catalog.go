@@ -13,9 +13,11 @@ import (
 
 // Publishers that ship a server jar.
 const (
-	PublisherVanilla = "vanilla"
-	PublisherPaper   = "paper"
-	PublisherFabric  = "fabric"
+	PublisherVanilla  = "vanilla"
+	PublisherPaper    = "paper"
+	PublisherFabric   = "fabric"
+	PublisherNeoForge = "neoforge"
+	PublisherForge    = "forge"
 )
 
 // Channels a version can belong to.
@@ -37,6 +39,51 @@ var ErrVersionNotFound = errors.New("version not found")
 
 // ErrNoServerJar reports a version that exists but ships no server jar.
 var ErrNoServerJar = errors.New("version has no server jar")
+
+// Supported reports which of the given game versions a publisher has builds
+// for. Fabric runs a Vanilla release and Paper has its own catalog, so every
+// version is supported there; Forge and NeoForge answer from their metadata.
+func (c Catalog) Supported(ctx context.Context, publisher string, games []string) (map[string]bool, error) {
+	supported := make(map[string]bool, len(games))
+	switch publisher {
+	case PublisherForge:
+		promos, err := c.forgePromos(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, game := range games {
+			supported[game] = promos[game+"-recommended"] != "" || promos[game+"-latest"] != ""
+		}
+	case PublisherNeoForge:
+		modern, err := c.mavenVersions(ctx, neoForgeMaven)
+		if err != nil {
+			return nil, fmt.Errorf("read the NeoForge versions: %w", err)
+		}
+		legacy, err := c.mavenVersions(ctx, neoForgeLegacyMaven)
+		if err != nil {
+			return nil, fmt.Errorf("read the NeoForge versions: %w", err)
+		}
+		for _, game := range games {
+			supported[game] = anyPrefix(modern, NeoForgePrefix(game)+".") ||
+				anyPrefix(legacy, game+"-")
+		}
+	default:
+		for _, game := range games {
+			supported[game] = true
+		}
+	}
+	return supported, nil
+}
+
+// anyPrefix reports whether one of the ids starts with prefix.
+func anyPrefix(ids []string, prefix string) bool {
+	for _, id := range ids {
+		if strings.HasPrefix(id, prefix) {
+			return true
+		}
+	}
+	return false
+}
 
 // Version is one server version a player can choose.
 type Version struct {

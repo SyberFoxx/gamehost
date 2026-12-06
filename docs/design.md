@@ -265,9 +265,139 @@ version scheme changed since the driver was first planned:
   form submit may push a screen, so the scan report and the pack review open on top of the form the
   player used and esc returns to it. The review names how many mods have no side, `u` decides, and
   only `enter` writes; it then reports the mods carried, the jars embedded and the ones left out.
+- A server that loads mods from a folder keeps its jars in `<datadir>/mods`, because the launch runs
+  with the data directory as working directory. `game.ModManager` is the contract the CLI and the
+  lobby assert: installed jars with their status, install (which also installs the required
+  projects) and remove. The older `game.ModStore` stays for the games whose server reads an id list.
+- The index is a three-method `Source` seam inside the Minecraft driver: search, resolve one
+  release, download one file. Modrinth implements it. A CurseForge provider was deliberately left
+  out of this change: its API needs a per-user, non-transferable key, its CDN now rejects direct
+  downloads without that key, and its authors can forbid third-party distribution, so it is a later
+  provider rather than a rewrite of the commands.
+- A search is filtered by facets the server already answers: `project_type:mod`, the instance's
+  Minecraft version and its loader (`fabric`, `forge`, `neoforge`). A vanilla or Paper server has no
+  loader and the command refuses with that sentence instead of failing later.
+- Version choice takes the newest `release` by publication date. A project that only publishes a
+  beta or an alpha is refused, naming the channel and the newest build, because a server should not
+  silently run an unstable jar; `--version` pins an exact `version_number`. A required dependency is
+  different: the chosen mod explicitly needs it, so the manager takes its newest build even when
+  that build is a beta, or the mod would be impossible to install. The returned loaders and game
+  versions are checked again locally, so a stale cache cannot install the wrong one.
+- The side decides whether the jar goes in at all: `client_only`, `client_only_server_optional` and
+  `singleplayer_only` are refused, the server variants are accepted, and `unknown` is installed with
+  a note. A project and a search hit carry `environment` as a list, a version carries one string;
+  the legacy `client_side`/`server_side` pair is the fallback for an older response.
+- Required dependencies are installed recursively, depth-first, before the mod that asks for them;
+  `optional` is reported, `incompatible` is a refusal and `embedded` is skipped. A visited set makes
+  a cycle terminate and one add is capped at 64 downloads. The download is checked against the
+  sha512 Modrinth publishes and renamed only after it matches, so a broken dependency never replaces
+  a working jar.
+- A `fabric.mod.json` may declare a dependency or a break as one range or as a list of
+  alternatives. The scan joins the list with `||`, and `satisfies` now evaluates the alternatives
+  left to right, so a jar such as JEI, whose `breaks` names `mezz_config_gui`, is read instead of
+  failing the whole manifest.
+- A standalone jar-in-jar wrapper such as MezzConfig ships no manifest of its own: its
+  `META-INF/jarjar/` holds the real mod. `ReadMod` falls back to the first inner manifest, so the
+  wrapper is identified, checked and listed as the mod it carries, and NeoForge loads it as a
+  game library with the inner mod inside.
+- `mods outdated` is read-only. One request per mod is enough: the project's version list already
+  carries every channel and each build's publication date, so the check costs one call per jar and
+  runs four at a time instead of a project lookup plus two release lookups per mod. A jar at the
+  newest release or newest build is `ok`; a newer release is `update` with the release channel; a
+  newer beta is `update` with the beta channel; a version the history cannot place is `unknown
+  build`; a jar Modrinth does not know is `not on Modrinth`; a failed lookup is `check failed` and
+  never hides the rest. The installed version is matched ignoring the loader suffix and case: a
+  manifest says `9.2.14` where the index says `9.2.14+fabric`, and `1.20.1-85-FABRIC` is the same
+  build as `1.20.1-85-fabric`. The lobby counts the updates behind the table and shows one line when there
+  are any, and `u` opens the full report.
+- A second add of the same project replaces it in one step: the new jar is downloaded and verified
+  under a staging name first, then renamed into place, and only then are the older jars of the same
+  mod id (or the same Modrinth project) removed. A local jar goes through the same placement, so the
+  offline path and the index path cannot disagree about duplicates.
+- `mods remove` accepts a file name, a mod id, a Modrinth slug or a project URL, removes exactly one
+  jar and requires a stopped server, like every other game's mod command. `mods list` prints the
+  file, id, name, version, side and the first blocker (`missing: <id>`, the loader or game
+  mismatch, the Java requirement); `--offline` skips Modrinth and leaves the side as `unknown`.
+- The lobby renders the same table and calls the same helpers: `a` opens a form with the reference
+  and an optional version, `s` searches and installs the selected hit, `d` confirms the selected
+  jar. The results screen pushes on top of the query form and closes both on success, so the list is
+  visible again and reloaded.
+- NeoForge and Forge install through their own installer, run once as
+  `java -jar <installer> --installServer .`: it writes `libraries/`, `run.sh`, `run.bat` and
+  `user_jvm_args.txt`, and the launch is `java <heap> @user_jvm_args.txt @<args file> nogui`. Those
+  paths are relative, so the working directory must be the directory holding `libraries/`; for these
+  two publishers that is the data directory, and `Installer.ServerPath` answers from there. The
+  install verifies the sha1 maven publishes next to the installer.
+- NeoForge builds come from `maven-metadata.xml` and encode the game (`26.3.0.119`, `21.1.268`), so
+  the newest build of a game is the last matching id, not the newest id. Forge builds come from
+  `promotions_slim.json`, where the recommended build wins over the latest.
+- The version list is the loader's own: Forge and NeoForge only show the Minecraft releases they
+  publish a build for (`Catalog.Supported`, read from the promotions file and the maven metadata),
+  so picking a version the loader cannot run fails at the list instead of after the answer.
+- A loader build can be pinned with `--mc-loader` (and the lobby's `Loader build` row). It is
+  checked against the published builds before anything downloads, so a typo never becomes a 404
+  during an install. A catalog that cannot be read only warns, because an offline machine still has
+  to be able to create its server. NeoForge's default is the newest stable build, not the newest beta, and Forge
+  keeps the recommended one.
+- Forge before 1.17 has another layout: the installer writes `forge-<game>-<build>.jar` beside the
+  vanilla jar and no `run.sh`, so the install verifies that jar and the launch is
+  `java <heap> -jar forge-<game>-<build>.jar nogui` from the data directory. The launcher-based
+  layout (run script plus `unix_args.txt`) starts at 1.17.
+- A jar is identified by the manifest its loader reads: `fabric.mod.json`, `META-INF/mods.toml`,
+  `META-INF/neoforge.mods.toml` or `mcmod.info`, the last being the metadata Forge read before
+  1.13 and still carried by the 1.12.2 mods.
+- The 1.20.1 NeoForge line is published under the Forge artifact it inherited
+  (`net/neoforged/forge`, ids `1.20.1-47.1.106`), not under `net/neoforged/neoforge`. The catalog
+  tries both coordinates for a game, and the installer, the argument file and the launch all read
+  the artifact the id belongs to, so the install and the launch never disagree.
+- The two TOML shapes differ in how they mark a required dependency (`mandatory` versus `type`) and
+  use Maven ranges (`[1.21, 1.21.1)`, `[26.3]`), so `satisfiesRange` handles both dialects. A Forge
+  range often ends just under the version it targets, so a mismatch inside the same major.minor is a
+  warning; another family is a blocker. A TOML `java` dependency is checked against the server's
+  Java; `fml`, `forge` and `neoforge` are provided by the loader, never missing.
+- A Forge or NeoForge mod can carry a dependency inside itself under `META-INF/jarjar/`; the scan
+  reads those jars and records the ids they declare, so a bundled dependency is not reported as
+  missing. Fabric does the same with the jars its manifest names.
+- Neither TOML nor `mcmod.info` declares a side, so the side stays unknown until Modrinth answers.
+  The offline scan says so instead of pretending the jars told it something.
+- A jar built for another loader is a blocker, not a warning: "is built for Forge, this server runs
+  NeoForge". The check runs whenever the target names its loader (`Target.Kind`); a scan without a
+  server in mind keeps checking only the jars.
+- A pack names the loader in `dependencies` (`fabric-loader`, `neoforge`, `forge`). The kind comes
+  from the publisher the player named (`--mc-publisher`, same row in the lobby) or from an
+  unambiguous scan; a folder that says nothing is refused instead of being guessed, and a folder
+  that mixes two loaders is refused because a pack installs exactly one. An `.mrpack` also needs
+  the loader version, because a launcher installs the build it names.
 - `online-mode` is a managed property, written `true` unless the player chose to let cracked clients
   in. The EULA is a separate thing: it is always shown, its default answer is yes because a server
   cannot start without it, and it is never accepted without the player seeing it.
+- `config` edits the Minecraft settings the launch reads (`--max-players`, `--port`,
+  `--online-mode`, `--memory`) and stores extra `server.properties` keys from repeatable
+  `--property key=value` in `instance.json`. The driver merges the managed keys first and the extra
+  ones after, so a start never erases a line the player wrote and a managed key always wins. Keys
+  are limited to `[A-Za-z0-9._-]`, values cannot contain a newline, `view-distance` and
+  `simulation-distance` must be 3-32, and the managed keys are refused with the flag that owns
+  them. The lobby settings form exposes max players, premium, port, memory, MOTD, difficulty, view
+  distance and simulation distance through the same parser; the generic `--property` is
+  command-only.
+- `whitelist` and `ops` write `data/whitelist.json` and `data/ops.json` while the server is
+  stopped. A player is stored with the UUID the running mode uses: the Mojang profile UUID when
+  `online-mode` is true, or the offline UUID (`OfflinePlayer:<name>`, MD5 with the version bits) when
+  it is false. Ops default to level 4 and keep `bypassesPlayerLimit` false; the whitelist switch is
+  `white-list` in the instance properties, with `enforce-whitelist` following it. Changing
+  `online-mode` changes the UUIDs, so the players must be added again. The lobby `Players` screen
+  lists both, adds with `w`/`o`, removes with `d` and toggles with `t`.
+- The pre-update safety archive leaves out `libraries/` and the Fabric `.fabric/` cache, which the
+  installer rebuilds; manual backups and scheduled backups still carry the whole data directory,
+  and a restored safety archive still boots.
+- A pack can be written as `--format both`: the `.zip` and the `.mrpack` are produced in one run,
+  the second one only after the first succeeded, and both paths are reported. The lobby offers the
+  same choice. `mods import <server> <pack.mrpack>` reads `modrinth.index.json`, refuses a pack
+  whose Minecraft version or loader build differs from the instance, verifies each `mods/` entry
+  against its sha512 and skips a file already present with the same hash, a client-only file, or a
+  path that is not a mod. `overrides/` is extracted into the data directory with the same
+  path-escape guard as the backup restore; `client-overrides/` is ignored. A failed file is
+  reported and does not stop the rest.
 - The lobby wizard carries the same rows. The version row is loaded from the catalog while the form
   is open, so the game or the build can be changed and the list follows; a spinner runs while it
   reads, and a catalog failure is drawn in the row instead of leaving an empty choice.

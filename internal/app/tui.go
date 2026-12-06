@@ -83,9 +83,19 @@ func lobbyBackend() tui.Backend {
 			Remove: lobbyAdminRemove,
 		},
 		Mods: tui.ModsBackend{
-			List:   lobbyMods,
-			Add:    lobbyModAdd,
-			Remove: lobbyModRemove,
+			List:     lobbyMods,
+			Add:      lobbyModAdd,
+			Remove:   lobbyModRemove,
+			Search:   lobbyModSearch,
+			Outdated: lobbyModOutdated,
+			Import:   lobbyModImport,
+		},
+		Players: tui.PlayerBackend{
+			List:         lobbyPlayers,
+			AddWhitelist: func(name, player string) (string, error) { return lobbyPlayerAdd(name, "whitelist", player) },
+			AddOp:        func(name, player string) (string, error) { return lobbyPlayerAdd(name, "ops", player) },
+			Remove:       lobbyPlayerRemove,
+			Whitelist:    lobbyPlayerWhitelist,
 		},
 		Service: tui.ServiceBackend{
 			Status:    lobbyServiceStatus,

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -23,17 +24,23 @@ func runMods(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	}
 	switch args[0] {
 	case "list":
-		return runModsList(args[1:], stdout, stderr)
+		return runModsList(ctx, args[1:], stdout, stderr)
 	case "add":
-		return runModsAdd(args[1:], stdout, stderr)
+		return runModsAdd(ctx, args[1:], stdout, stderr)
 	case "remove":
-		return runModsRemove(args[1:], stdout, stderr)
+		return runModsRemove(ctx, args[1:], stdout, stderr)
+	case "search":
+		return runModsSearch(ctx, args[1:], stdout, stderr)
+	case "outdated":
+		return runModsOutdated(ctx, args[1:], stdout, stderr)
+	case "import":
+		return runModsImport(ctx, args[1:], stdout, stderr)
 	case "scan":
 		return runModsScan(args[1:], stdout, stderr)
 	case "pack":
 		return runModsPack(ctx, args[1:], stdin, stdout, stderr)
 	default:
-		return fmt.Errorf("unknown mods subcommand %q (want list, add, remove, scan or pack): %w", args[0], ErrUsage)
+		return fmt.Errorf("unknown mods subcommand %q (want list, add, remove, search, outdated, import, scan or pack): %w", args[0], ErrUsage)
 	}
 }
 
@@ -50,9 +57,52 @@ func modStore(inst instance.Instance) (game.ModStore, error) {
 	return mods, nil
 }
 
+// errNoModManager reports a game whose mods are not a folder of jars.
+var errNoModManager = errors.New("no folder mods")
+
+// modManager resolves the jar-based mod handler of one game.
+func modManager(inst instance.Instance) (game.ModManager, error) {
+	driver, err := games.Lookup(inst.Game)
+	if err != nil {
+		return nil, err
+	}
+	manager, ok := driver.Runner.(game.ModManager)
+	if !ok {
+		return nil, errNoModManager
+	}
+	return manager, nil
+}
+
+// modUpdater resolves the update check of one game.
+func modUpdater(inst instance.Instance) (game.ModUpdater, error) {
+	driver, err := games.Lookup(inst.Game)
+	if err != nil {
+		return nil, err
+	}
+	updater, ok := driver.Runner.(game.ModUpdater)
+	if !ok {
+		return nil, fmt.Errorf("%s has no mod update check", driver.Label)
+	}
+	return updater, nil
+}
+
+// modFinder resolves the index search of one game.
+func modFinder(inst instance.Instance) (game.ModFinder, error) {
+	driver, err := games.Lookup(inst.Game)
+	if err != nil {
+		return nil, err
+	}
+	finder, ok := driver.Runner.(game.ModFinder)
+	if !ok {
+		return nil, fmt.Errorf("%s has no mod search", driver.Label)
+	}
+	return finder, nil
+}
+
 // runModsList prints the workshop items and the enabled mods.
-func runModsList(args []string, stdout, stderr io.Writer) error {
+func runModsList(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := newFlagSet("mods list", stderr)
+	offline := fs.Bool("offline", false, "do not ask Modrinth, so the side comes from the jars")
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return usageError(err)
 	}
@@ -64,6 +114,18 @@ func runModsList(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	manager, managerErr := modManager(inst)
+	switch {
+	case managerErr == nil:
+		files, err := manager.InstalledMods(ctx, inst, *offline)
+		if err != nil {
+			return err
+		}
+		return writeModFiles(stdout, files)
+	case !errors.Is(managerErr, errNoModManager):
+		return managerErr
+	}
+
 	mods, err := listMods(inst)
 	if err != nil {
 		return err
@@ -87,6 +149,22 @@ func runModsList(args []string, stdout, stderr io.Writer) error {
 	return tw.Flush()
 }
 
+// writeModFiles prints the jars one server loads.
+func writeModFiles(out io.Writer, files []game.ModFile) error {
+	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "FILE\tID\tNAME\tVERSION\tSIDE\tSTATUS")
+	if len(files) == 0 {
+		fmt.Fprintln(tw, "  (no mods installed)")
+		return tw.Flush()
+	}
+	for _, file := range files {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
+			orDash(file.File), orDash(file.ID), orDash(file.Name),
+			orDash(file.Version), orDash(file.Side), orDash(file.Status))
+	}
+	return tw.Flush()
+}
+
 // listMods reads the mod configuration of one instance.
 func listMods(inst instance.Instance) (game.Mods, error) {
 	store, err := modStore(inst)
@@ -96,10 +174,11 @@ func listMods(inst instance.Instance) (game.Mods, error) {
 	return store.Mods(inst)
 }
 
-// runModsAdd adds one workshop item or one mod id.
-func runModsAdd(args []string, stdout, stderr io.Writer) error {
+// runModsAdd adds one workshop item, one mod id or one Minecraft jar.
+func runModsAdd(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := newFlagSet("mods add", stderr)
 	workshop := fs.Bool("workshop", false, "the id is a Steam Workshop item, not a mod id")
+	version := fs.String("version", "", "exact version to install (minecraft only)")
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return usageError(err)
 	}
@@ -112,6 +191,41 @@ func runModsAdd(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	id := strings.TrimSpace(fs.Arg(1))
+
+	manager, managerErr := modManager(inst)
+	switch {
+	case managerErr == nil:
+		if *workshop {
+			return fmt.Errorf("mods add: --workshop is not used by %s: %w", inst.Game, ErrUsage)
+		}
+		release, err := requireStopped(s, inst, "mods add")
+		if err != nil {
+			return err
+		}
+		defer release()
+
+		result, err := manager.InstallMod(ctx, inst, id, *version)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "added %s %s -> %s\n", result.Name, result.Version, result.File)
+		if len(result.Dependencies) > 0 {
+			fmt.Fprintf(stdout, "dependencies: %s\n", strings.Join(result.Dependencies, ", "))
+		}
+		if len(result.Replaced) > 0 {
+			fmt.Fprintf(stdout, "replaced: %s\n", strings.Join(result.Replaced, ", "))
+		}
+		if result.Note != "" {
+			fmt.Fprintf(stdout, "note: %s\n", result.Note)
+		}
+		return nil
+	case !errors.Is(managerErr, errNoModManager):
+		return managerErr
+	}
+
+	if *version != "" {
+		return fmt.Errorf("mods add: --version is only used by minecraft: %w", ErrUsage)
+	}
 	added, err := addMod(s, inst, id, *workshop)
 	if err != nil {
 		return err
@@ -127,6 +241,116 @@ func runModsAdd(args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "%s %s %s on %s\n", action, kind, id, inst.Name)
 	return nil
+}
+
+// runModsOutdated compares the installed jars with the newest published build.
+func runModsOutdated(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("mods outdated", stderr)
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
+		return usageError(err)
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("mods outdated needs exactly one instance name: %w", ErrUsage)
+	}
+
+	_, inst, err := loadInstance(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	updater, err := modUpdater(inst)
+	if err != nil {
+		return err
+	}
+	updates, err := updater.OutdatedMods(ctx, inst)
+	if err != nil {
+		return err
+	}
+	return writeModUpdates(stdout, updates)
+}
+
+// packImporter resolves the .mrpack importer of one game.
+func packImporter(inst instance.Instance) (game.PackImporter, error) {
+	driver, err := games.Lookup(inst.Game)
+	if err != nil {
+		return nil, err
+	}
+	importer, ok := driver.Runner.(game.PackImporter)
+	if !ok {
+		return nil, fmt.Errorf("%s has no pack import", driver.Label)
+	}
+	return importer, nil
+}
+
+// runModsImport installs the jars and overrides of one .mrpack.
+func runModsImport(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("mods import", stderr)
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
+		return usageError(err)
+	}
+	if fs.NArg() != 2 {
+		return fmt.Errorf("mods import needs an instance and a pack file: %w", ErrUsage)
+	}
+
+	s, inst, err := loadInstance(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	importer, err := packImporter(inst)
+	if err != nil {
+		return err
+	}
+	release, err := requireStopped(s, inst, "mods import")
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	result, err := importer.ImportPack(ctx, inst, fs.Arg(1))
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "imported %d mods into %s\n", len(result.Installed), inst.Name)
+	for _, name := range result.Installed {
+		fmt.Fprintf(stdout, "  + %s\n", name)
+	}
+	if len(result.Skipped) > 0 {
+		fmt.Fprintf(stdout, "skipped %d\n", len(result.Skipped))
+		for _, name := range result.Skipped {
+			fmt.Fprintf(stdout, "  = %s\n", name)
+		}
+	}
+	if len(result.Overrides) > 0 {
+		fmt.Fprintf(stdout, "overrides %d\n", len(result.Overrides))
+		for _, name := range result.Overrides {
+			fmt.Fprintf(stdout, "  > %s\n", name)
+		}
+	}
+	for _, note := range result.Notes {
+		fmt.Fprintf(stdout, "note    %s\n", note)
+	}
+	if len(result.Failed) > 0 {
+		for _, failure := range result.Failed {
+			fmt.Fprintf(stderr, "failed  %s\n", failure)
+		}
+		return fmt.Errorf("%d files could not be imported, see above", len(result.Failed))
+	}
+	return nil
+}
+
+// writeModUpdates prints what each jar is and what could replace it.
+func writeModUpdates(out io.Writer, updates []game.ModUpdate) error {
+	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "FILE\tNAME\tCURRENT\tLATEST\tCHANNEL\tSTATUS")
+	if len(updates) == 0 {
+		fmt.Fprintln(tw, "  (no mods installed)")
+		return tw.Flush()
+	}
+	for _, update := range updates {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
+			orDash(update.File), orDash(update.Name), orDash(update.Current),
+			orDash(update.Latest), orDash(update.Channel), orDash(update.Status))
+	}
+	return tw.Flush()
 }
 
 // addMod appends one id to the list while the server is stopped.
@@ -161,8 +385,8 @@ func addMod(s *store.Store, inst instance.Instance, id string, workshop bool) (b
 	return true, nil
 }
 
-// runModsRemove drops one workshop item or one mod id.
-func runModsRemove(args []string, stdout, stderr io.Writer) error {
+// runModsRemove drops one workshop item, one mod id or one Minecraft jar.
+func runModsRemove(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := newFlagSet("mods remove", stderr)
 	workshop := fs.Bool("workshop", false, "the id is a Steam Workshop item, not a mod id")
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
@@ -177,6 +401,29 @@ func runModsRemove(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	id := strings.TrimSpace(fs.Arg(1))
+
+	manager, managerErr := modManager(inst)
+	switch {
+	case managerErr == nil:
+		if *workshop {
+			return fmt.Errorf("mods remove: --workshop is not used by %s: %w", inst.Game, ErrUsage)
+		}
+		release, err := requireStopped(s, inst, "mods remove")
+		if err != nil {
+			return err
+		}
+		defer release()
+
+		removed, err := manager.RemoveMod(ctx, inst, id, false)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "removed %s from %s\n", removed, inst.Name)
+		return nil
+	case !errors.Is(managerErr, errNoModManager):
+		return managerErr
+	}
+
 	if err := removeMod(s, inst, id, *workshop); err != nil {
 		return err
 	}
@@ -187,6 +434,50 @@ func runModsRemove(args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "removed %s %s from %s\n", kind, id, inst.Name)
 	return nil
+}
+
+// runModsSearch asks the index for the mods this server can run.
+func runModsSearch(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("mods search", stderr)
+	limit := fs.Int("limit", 10, "results to print, at most 25")
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
+		return usageError(err)
+	}
+	if fs.NArg() < 2 {
+		return fmt.Errorf("mods search needs an instance name and a query: %w", ErrUsage)
+	}
+	if *limit > 25 {
+		*limit = 25
+	}
+	if *limit < 1 {
+		*limit = 1
+	}
+
+	_, inst, err := loadInstance(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	finder, err := modFinder(inst)
+	if err != nil {
+		return err
+	}
+
+	query := strings.Join(fs.Args()[1:], " ")
+	choices, err := finder.FindMods(ctx, inst, query, *limit)
+	if err != nil {
+		return err
+	}
+
+	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "SLUG\tNAME\tSIDE\tDOWNLOADS")
+	if len(choices) == 0 {
+		fmt.Fprintln(tw, "  (no mods found)")
+		return tw.Flush()
+	}
+	for _, choice := range choices {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\n", choice.Slug, choice.Name, choice.Side, choice.Downloads)
+	}
+	return tw.Flush()
 }
 
 // removeMod drops one id from the list while the server is stopped.
@@ -222,11 +513,33 @@ func removeMod(s *store.Store, inst instance.Instance, id string, workshop bool)
 	return store.SaveMods(inst, mods)
 }
 
+// needsModrinthForSides reports a jar whose manifest declares no side, so only
+// Modrinth can tell whether a client or a server needs it.
+func needsModrinthForSides(mods []minecraft.Mod) bool {
+	for _, mod := range mods {
+		if mod.Loader == minecraft.LoaderForge || mod.Loader == minecraft.LoaderNeoForge {
+			return true
+		}
+	}
+	return false
+}
+
+// loaderKind is the loader a --mc-publisher flag names; empty is allowed and
+// leaves the check to the jars themselves.
+func loaderKind(publisher string) (string, error) {
+	switch publisher {
+	case "", minecraft.LoaderFabric, minecraft.LoaderForge, minecraft.LoaderNeoForge:
+		return publisher, nil
+	}
+	return "", fmt.Errorf("mc-publisher %q must be fabric, neoforge or forge: %w", publisher, ErrUsage)
+}
+
 // runModsScan reads a folder of jars and reports what each one needs.
 func runModsScan(args []string, stdout, stderr io.Writer) error {
 	fs := newFlagSet("mods scan", stderr)
 	version := fs.String("mc-version", "", "Minecraft version to check against, such as 26.3")
-	loader := fs.String("loader", "", "Fabric loader version to check against, such as 0.20.1")
+	publisher := fs.String("mc-publisher", "", "loader the server runs: fabric, neoforge or forge")
+	loader := fs.String("loader", "", "loader build to check against, such as 0.20.1, 66.1.9 or 26.3.0.119")
 	java := fs.Int("java", 0, "Java major to check against")
 	side := fs.String("side", "", "only report mods this side needs: client or server")
 	offline := fs.Bool("offline", false, "skip the Modrinth lookup and trust only the jars")
@@ -235,6 +548,10 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 	}
 	if fs.NArg() != 1 {
 		return fmt.Errorf("mods scan needs exactly one folder: %w", ErrUsage)
+	}
+	kind, err := loaderKind(*publisher)
+	if err != nil {
+		return err
 	}
 
 	folder := fs.Arg(0)
@@ -246,10 +563,18 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 		matched, err := minecraft.Identify(context.Background(), mods, minecraft.NewModrinth())
 		switch {
 		case err != nil:
-			fmt.Fprintf(stdout, "note    Modrinth could not be asked (%v); sides come from the jars\n\n", err)
+			fmt.Fprintf(stdout, "note    Modrinth could not be asked (%v); sides come from the jars\n", err)
+			if needsModrinthForSides(mods) {
+				fmt.Fprint(stdout, "note    Forge and NeoForge manifests declare no side, so those mods stay unknown\n")
+			}
+			fmt.Fprintln(stdout)
 		default:
 			fmt.Fprintf(stdout, "checked %d of %d jars against Modrinth\n\n", matched, len(mods))
 		}
+	}
+
+	if *offline && needsModrinthForSides(mods) {
+		fmt.Fprint(stdout, "note    Forge and NeoForge manifests declare no side, so without Modrinth every one stays unknown\n\n")
 	}
 
 	wanted := strings.TrimSpace(*side)
@@ -259,7 +584,7 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("side %q must be client or server: %w", wanted, ErrUsage)
 	}
 
-	target := minecraft.Target{Game: *version, Loader: *loader, Java: *java}
+	target := minecraft.Target{Game: *version, Loader: *loader, Kind: kind, Java: *java}
 	missing := minecraft.Missing(mods)
 	duplicates := minecraft.Duplicates(mods)
 
@@ -267,7 +592,7 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 	if target.Game != "" {
 		fmt.Fprintf(stdout, "target  minecraft %s", target.Game)
 		if target.Loader != "" {
-			fmt.Fprintf(stdout, " · fabric %s", target.Loader)
+			fmt.Fprintf(stdout, " · loader %s", target.Loader)
 		}
 		if target.Java > 0 {
 			fmt.Fprintf(stdout, " · java %d", target.Java)
@@ -297,7 +622,11 @@ func runModsScan(args []string, stdout, stderr io.Writer) error {
 			}
 		}
 		if !verified && status == "ok" {
-			status = "side inferred"
+			if modSide == minecraft.SideUnknown {
+				status = "side unknown"
+			} else {
+				status = "side inferred"
+			}
 		}
 		if skipForSide(wanted, modSide) {
 			continue
@@ -391,9 +720,10 @@ func orDash(value string) string {
 func runModsPack(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs := newFlagSet("mods pack", stderr)
 	version := fs.String("mc-version", "", "Minecraft version the pack pins")
-	loader := fs.String("loader", "", "Fabric loader version the pack pins")
+	publisher := fs.String("mc-publisher", "", "loader the pack installs: fabric, neoforge or forge")
+	loader := fs.String("loader", "", "loader build the pack pins, such as 0.20.1, 66.1.9 or 26.3.0.119")
 	out := fs.String("out", ".", "folder to write the pack into")
-	format := fs.String("format", minecraft.PackZip, "pack format: zip or mrpack")
+	format := fs.String("format", minecraft.PackZip, "pack format: zip, mrpack or both")
 	include := fs.String("include", "", "which mods to carry: all, server or client; asked when empty")
 	name := fs.String("name", "", "pack name, empty uses the folder name")
 	offline := fs.Bool("offline", false, "skip the Modrinth lookup, so every jar travels inside the pack")
@@ -405,6 +735,10 @@ func runModsPack(ctx context.Context, args []string, stdin io.Reader, stdout, st
 	}
 	if *version == "" {
 		return fmt.Errorf("mods pack needs --mc-version so the pack pins the game: %w", ErrUsage)
+	}
+	kind, err := loaderKind(*publisher)
+	if err != nil {
+		return err
 	}
 
 	folder := fs.Arg(0)
@@ -464,6 +798,7 @@ func runModsPack(ctx context.Context, args []string, stdin io.Reader, stdout, st
 		Name:        packName,
 		Game:        *version,
 		Loader:      *loader,
+		LoaderKind:  kind,
 		Format:      *format,
 		Include:     choice,
 		KeepUnknown: keepUnknown,
@@ -475,7 +810,9 @@ func runModsPack(ctx context.Context, args []string, stdin io.Reader, stdout, st
 		return err
 	}
 
-	fmt.Fprintf(stdout, "\npack    %s\n", result.Path)
+	for _, path := range result.Paths {
+		fmt.Fprintf(stdout, "\npack    %s\n", path)
+	}
 	fmt.Fprintf(stdout, "mods    %d\n", result.Mods)
 	if result.Embedded > 0 {
 		fmt.Fprintf(stdout, "inside  %d without a download link\n", result.Embedded)

@@ -25,8 +25,10 @@ type Installer interface {
 	// Install downloads or updates the server files of one instance, streaming
 	// the progress a person would read to out.
 	Install(ctx context.Context, inst instance.Instance, out io.Writer) error
-	// ServerPath returns the server entry point inside an install directory.
-	ServerPath(installDir string) string
+	// ServerPath returns the server entry point of one instance. Most drivers
+	// keep it under the install directory; a launcher that needs its libraries
+	// next to the world keeps it under the data directory.
+	ServerPath(inst instance.Instance) string
 }
 
 // Preparer writes the configuration files a server reads at startup.
@@ -78,6 +80,100 @@ type Mods struct {
 type ModStore interface {
 	Mods(inst instance.Instance) (Mods, error)
 	SaveMods(inst instance.Instance, mods Mods) error
+}
+
+// ModFile is one jar a file-based mod game loads.
+type ModFile struct {
+	File    string
+	ID      string
+	Name    string
+	Version string
+	// Side is client, server, both or unknown.
+	Side string
+	// Status is "ok" or the first blocker the scanner reports.
+	Status string
+}
+
+// ModInstall reports what one add did.
+type ModInstall struct {
+	File         string
+	Name         string
+	Version      string
+	Dependencies []string
+	Replaced     []string
+	// Note carries an honest caveat, such as an unknown side.
+	Note string
+}
+
+// ModChoice is one hit of a mod index search.
+type ModChoice struct {
+	Slug      string
+	Name      string
+	Side      string
+	Downloads int64
+}
+
+// ModManager manages the jars a server loads from a folder. The games whose
+// server reads an id list implement ModStore instead.
+type ModManager interface {
+	InstalledMods(ctx context.Context, inst instance.Instance, offline bool) ([]ModFile, error)
+	InstallMod(ctx context.Context, inst instance.Instance, ref, version string) (ModInstall, error)
+	RemoveMod(ctx context.Context, inst instance.Instance, ref string, offline bool) (string, error)
+}
+
+// ModFinder searches the index for the mods this server can run.
+type ModFinder interface {
+	FindMods(ctx context.Context, inst instance.Instance, query string, limit int) ([]ModChoice, error)
+}
+
+// ModUpdate compares one installed jar with the newest build the server can run.
+type ModUpdate struct {
+	File    string
+	Name    string
+	Current string
+	Latest  string
+	Channel string
+	Status  string
+}
+
+// ModUpdater lists the installed jars and whether a newer build exists.
+type ModUpdater interface {
+	OutdatedMods(ctx context.Context, inst instance.Instance) ([]ModUpdate, error)
+}
+
+// Player is one entry of a server's whitelist or ops file.
+type Player struct {
+	Name  string
+	UUID  string
+	Level int
+}
+
+// Players is the player lists a server owns.
+type Players struct {
+	Whitelist []Player
+	Ops       []Player
+	Enabled   bool
+}
+
+// PackImport reports what one .mrpack import did.
+type PackImport struct {
+	Installed []string
+	Skipped   []string
+	Failed    []string
+	Overrides []string
+	Notes     []string
+}
+
+// PackImporter installs the jars and overrides of one Modrinth pack.
+type PackImporter interface {
+	ImportPack(ctx context.Context, inst instance.Instance, path string) (PackImport, error)
+}
+
+// PlayerStore reads and writes the whitelist and ops lists of a server.
+type PlayerStore interface {
+	Players(inst instance.Instance) (Players, error)
+	AddPlayer(ctx context.Context, inst instance.Instance, list, name string, level int) (Player, error)
+	RemovePlayer(inst instance.Instance, list, name string) (bool, error)
 }
 
 // WorldResetter can discard a game's generated world data so the next start

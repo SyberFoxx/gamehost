@@ -208,13 +208,47 @@ func (f *fake) backend() Backend {
 				f.record("mods " + name)
 				return Mods{}, f.err
 			},
-			Add: func(name, id string, workshop bool) (string, error) {
-				f.record("mod add " + name + " " + id)
+			Add: func(name, ref, _ string, workshop bool) (string, error) {
+				f.record("mod add " + name + " " + ref)
 				return "added", f.err
 			},
-			Remove: func(name, id string, workshop bool) (string, error) {
-				f.record("mod remove " + name + " " + id)
+			Remove: func(name, ref string, workshop bool) (string, error) {
+				f.record("mod remove " + name + " " + ref)
 				return "removed", f.err
+			},
+			Search: func(name, query string) ([]ModChoice, error) {
+				f.record("mod search " + name + " " + query)
+				return nil, f.err
+			},
+			Outdated: func(name string) ([]ModUpdate, error) {
+				f.record("mod outdated " + name)
+				return nil, f.err
+			},
+			Import: func(name, path string) (string, error) {
+				f.record("mod import " + name + " " + path)
+				return "imported", f.err
+			},
+		},
+		Players: PlayerBackend{
+			List: func(name string) (Players, error) {
+				f.record("players " + name)
+				return Players{}, f.err
+			},
+			AddWhitelist: func(name, player string) (string, error) {
+				f.record("whitelist add " + name + " " + player)
+				return "added", f.err
+			},
+			AddOp: func(name, player string) (string, error) {
+				f.record("op add " + name + " " + player)
+				return "added", f.err
+			},
+			Remove: func(name, list, player string) (string, error) {
+				f.record("players remove " + name + " " + list + " " + player)
+				return "removed", f.err
+			},
+			Whitelist: func(name string, enabled bool) (string, error) {
+				f.record("whitelist toggle " + name)
+				return "toggled", f.err
 			},
 		},
 		Admins: AdminBackend{
@@ -1115,5 +1149,201 @@ func TestBackupsShowsTheSchedule(t *testing.T) {
 	_, cmd := screen.Update(press("e"))
 	if cmd == nil {
 		t.Fatalf("e produced no command")
+	}
+}
+
+// covers the jar table of a folder-based game and its keys
+func TestModsFolderView(t *testing.T) {
+	t.Parallel()
+
+	m := newMods(context.Background(), ModsBackend{}, Item{Name: "mc"}).(*mods)
+	m.Update(modsMsg{list: Mods{Folder: true, Files: []ModFile{
+		{File: "jei.jar", ID: "jei", Version: "1.0.0", Side: "both", Status: "ok"},
+	}}})
+
+	view := m.View(120, 40)
+	for _, want := range []string{"file  version", "jei.jar", "1.0.0", "both", "ok", "search"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("mods view is missing %q:\n%s", want, view)
+		}
+	}
+}
+
+// covers the two-field add form of a folder-based game
+func TestModsFolderAddAsksVersion(t *testing.T) {
+	t.Parallel()
+
+	m := newMods(context.Background(), ModsBackend{}, Item{Name: "mc"}).(*mods)
+	m.Update(modsMsg{list: Mods{Folder: true}})
+
+	msg := m.key(press("a"))()
+	push, ok := msg.(pushMsg)
+	if !ok {
+		t.Fatalf("a did not push a form: %T", msg)
+	}
+	form, ok := push.screen.(*form)
+	if !ok {
+		t.Fatalf("pushed %T, want a form", push.screen)
+	}
+	if len(form.fields) != 2 {
+		t.Errorf("fields = %d, want a ref and a version", len(form.fields))
+	}
+}
+
+// covers installing the selected search hit
+func TestModSearchInstallsSelected(t *testing.T) {
+	t.Parallel()
+
+	var added string
+	backend := ModsBackend{
+		Add: func(_, ref, version string, _ bool) (string, error) {
+			added = ref + "@" + version
+			return "added " + ref, nil
+		},
+	}
+	s := newModSearch(context.Background(), backend, Item{Name: "mc"}, "jei",
+		[]ModChoice{{Slug: "jei", Name: "Just Enough Items", Side: "both"}}).(*modSearch)
+
+	_, cmd := s.Update(press("enter"))
+	confirm, ok := cmd().(confirmMsg)
+	if !ok {
+		t.Fatal("enter did not ask for confirmation")
+	}
+	install, ok := confirm.yes().(installSearchMsg)
+	if !ok {
+		t.Fatalf("confirm produced %T", confirm.yes())
+	}
+	_, cmd = s.Update(install)
+	done, ok := cmd().(installedSearchMsg)
+	if !ok {
+		t.Fatalf("install produced %T", done)
+	}
+	if done.err != nil {
+		t.Fatalf("install error = %v", done.err)
+	}
+	if added != "jei@" {
+		t.Errorf("added = %q, want the slug with no version pin", added)
+	}
+}
+
+// covers the update report and the key that opens it
+func TestModsFolderUpdates(t *testing.T) {
+	t.Parallel()
+
+	m := newMods(context.Background(), ModsBackend{}, Item{Name: "mc"}).(*mods)
+	m.Update(modsMsg{list: Mods{Folder: true}})
+
+	msg := m.key(press("u"))()
+	push, ok := msg.(pushMsg)
+	if !ok {
+		t.Fatalf("u did not push a screen: %T", msg)
+	}
+	updates, ok := push.screen.(*modUpdates)
+	if !ok {
+		t.Fatalf("pushed %T, want the update report", push.screen)
+	}
+	updates.busy = false
+	updates.updates = []ModUpdate{{File: "jei.jar", Current: "1.0.0", Latest: "2.0.0", Channel: "release", Status: "update"}}
+
+	view := updates.View(120, 40)
+	for _, want := range []string{"jei.jar", "1.0.0", "2.0.0", "release", "update"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("update view is missing %q:\n%s", want, view)
+		}
+	}
+}
+
+// covers the background notice when a newer build exists
+func TestModsFolderShowsUpdateNotice(t *testing.T) {
+	t.Parallel()
+
+	backend := ModsBackend{
+		Outdated: func(string) ([]ModUpdate, error) {
+			return []ModUpdate{{Status: "update"}, {Status: "ok"}}, nil
+		},
+	}
+	m := newMods(context.Background(), backend, Item{Name: "mc"}).(*mods)
+	_, cmd := m.Update(modsMsg{list: Mods{Folder: true, Files: []ModFile{{File: "jei.jar"}}}})
+	if cmd == nil {
+		t.Fatal("the list did not start the update notice")
+	}
+	m.Update(cmd())
+
+	view := m.View(120, 40)
+	if !strings.Contains(view, "1 update(s) available") {
+		t.Errorf("the notice is missing:\n%s", view)
+	}
+}
+
+// covers the player screen and its toggle
+func TestPlayersScreen(t *testing.T) {
+	t.Parallel()
+
+	toggled := true
+	backend := PlayerBackend{
+		List: func(string) (Players, error) { return Players{}, nil },
+		AddWhitelist: func(string, string) (string, error) {
+			return "", nil
+		},
+		AddOp: func(string, string) (string, error) {
+			return "", nil
+		},
+		Remove: func(string, string, string) (string, error) {
+			return "", nil
+		},
+		Whitelist: func(_ string, enabled bool) (string, error) {
+			toggled = enabled
+			return "whitelist changed", nil
+		},
+	}
+
+	p := newPlayers(context.Background(), backend, Item{Name: "mc"}).(*players)
+	p.Update(playersMsg{lists: Players{
+		Enabled:   true,
+		Whitelist: []Player{{Name: "Steve"}},
+		Ops:       []Player{{Name: "Alex", Level: 4}},
+	}})
+
+	view := p.View(120, 40)
+	for _, want := range []string{"whitelist (enabled)", "Steve", "operators", "Alex", "level 4"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("players view is missing %q:\n%s", want, view)
+		}
+	}
+
+	msg := p.key(press("w"))()
+	push, ok := msg.(pushMsg)
+	if !ok {
+		t.Fatalf("w did not push a form: %T", msg)
+	}
+	if form, ok := push.screen.(*form); !ok || len(form.fields) != 1 {
+		t.Errorf("the add form is not the player name form")
+	}
+
+	p.busy = false
+	_, cmd := p.Update(press("t"))
+	result, ok := cmd().(resultMsg)
+	if !ok || result.err != nil {
+		t.Fatalf("toggle produced %+v", result)
+	}
+	if toggled {
+		t.Error("the toggle did not flip the enabled whitelist")
+	}
+}
+
+// covers the import form of a folder-based game
+func TestModsFolderImportForm(t *testing.T) {
+	t.Parallel()
+
+	m := newMods(context.Background(), ModsBackend{}, Item{Name: "mc"}).(*mods)
+	m.Update(modsMsg{list: Mods{Folder: true}})
+
+	msg := m.key(press("i"))()
+	push, ok := msg.(pushMsg)
+	if !ok {
+		t.Fatalf("i did not push a form: %T", msg)
+	}
+	if form, ok := push.screen.(*form); !ok || len(form.fields) != 1 {
+		t.Errorf("the import form is not the pack path form")
 	}
 }

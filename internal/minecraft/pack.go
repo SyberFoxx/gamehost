@@ -3,9 +3,11 @@ package minecraft
 import (
 	"archive/zip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -13,6 +15,8 @@ import (
 const (
 	PackZip    = "zip"
 	PackMrpack = "mrpack"
+	// PackBoth writes the plain zip and the launcher package in one run.
+	PackBoth = "both"
 )
 
 // Which mods a pack carries.
@@ -40,6 +44,9 @@ type PackRequest struct {
 	Folder string
 	// OutDir is where the pack is written.
 	OutDir string
+	// LoaderKind pins the loader the pack installs; empty detects it from the
+	// jars, which is right whenever the folder holds a single loader.
+	LoaderKind string
 	// Mods are the scanned jars, already identified against Modrinth.
 	Mods []Mod
 }
@@ -47,14 +54,39 @@ type PackRequest struct {
 // PackResult reports what one pack contains.
 type PackResult struct {
 	Path string
+	// Paths lists every file written; one entry unless the format was both.
+	Paths []string
 	// Mods is how many jars the pack carries.
 	Mods int
 	// Embedded is how many had no Modrinth download and travel inside the pack.
 	Embedded int
 }
 
-// BuildPack writes one pack and returns where it landed.
+// BuildPack writes one pack, or both formats in one run.
 func BuildPack(req PackRequest) (PackResult, error) {
+	if req.Format != PackBoth {
+		return buildPack(req)
+	}
+
+	zipRequest := req
+	zipRequest.Format = PackZip
+	zipResult, err := buildPack(zipRequest)
+	if err != nil {
+		return PackResult{}, err
+	}
+	mrpackRequest := req
+	mrpackRequest.Format = PackMrpack
+	mrpackResult, err := buildPack(mrpackRequest)
+	if err != nil {
+		_ = os.Remove(zipResult.Path)
+		return PackResult{}, err
+	}
+	zipResult.Paths = []string{zipResult.Path, mrpackResult.Path}
+	return zipResult, nil
+}
+
+// buildPack writes exactly one format.
+func buildPack(req PackRequest) (PackResult, error) {
 	switch req.Format {
 	case PackZip, PackMrpack:
 	default:
@@ -71,6 +103,37 @@ func BuildPack(req PackRequest) (PackResult, error) {
 	}
 
 	selected := SelectMods(req.Mods, req.Include, req.KeepUnknown)
+
+	kind := req.LoaderKind
+	detected, err := DetectLoader(selected)
+	switch {
+	case kind == "" && err == nil:
+		kind = detected
+	case kind == "":
+		// Nothing says which loader this is, and a pack has to say.
+		return PackResult{}, err
+	case errors.Is(err, ErrLoaderUnknown):
+		// The jars say nothing; the request decides.
+	case err != nil:
+		// A folder holding two loaders is refused even when one was named.
+		return PackResult{}, err
+	case detected != kind:
+		return PackResult{}, fmt.Errorf("the folder holds %s jars but the pack names %s",
+			loaderName(detected), loaderName(kind))
+	}
+	switch kind {
+	case LoaderFabric, LoaderForge, LoaderNeoForge:
+	default:
+		return PackResult{}, fmt.Errorf("loader %q must be fabric, neoforge or forge", kind)
+	}
+	req.LoaderKind = kind
+
+	// A launcher cannot install a loader nobody named a version for.
+	if req.Format == PackMrpack && req.Loader == "" {
+		return PackResult{}, fmt.Errorf("an .mrpack needs the %s version so the launcher installs it: pass --loader",
+			loaderName(kind))
+	}
+
 	result := PackResult{Mods: len(selected)}
 	for _, mod := range selected {
 		if mod.Remote == nil || mod.Remote.URL == "" {
@@ -105,6 +168,7 @@ func BuildPack(req PackRequest) (PackResult, error) {
 		return PackResult{}, fmt.Errorf("finish %s: %w", path, err)
 	}
 	result.Path = path
+	result.Paths = []string{path}
 	return result, nil
 }
 
@@ -180,7 +244,9 @@ func writeMrpack(writer *zip.Writer, req PackRequest, mods []Mod) error {
 		Dependencies:  map[string]string{"minecraft": req.Game},
 	}
 	if req.Loader != "" {
-		index.Dependencies["fabric-loader"] = req.Loader
+		if key := dependencyKey(req.LoaderKind); key != "" {
+			index.Dependencies[key] = req.Loader
+		}
 	}
 
 	for _, mod := range mods {
@@ -274,9 +340,9 @@ func copyConfigUnder(writer *zip.Writer, folder, prefix string) error {
 func readme(req PackRequest, mods []Mod, format string) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "%s\n\n", req.Name)
-	fmt.Fprintf(&out, "Minecraft %s", req.Game)
+	fmt.Fprintf(&out, "Minecraft %s con %s", req.Game, packLoaderName(req.LoaderKind))
 	if req.Loader != "" {
-		fmt.Fprintf(&out, " con Fabric Loader %s", req.Loader)
+		fmt.Fprintf(&out, " %s", req.Loader)
 	}
 	out.WriteString("\n\n")
 	fmt.Fprintf(&out, "Incluye %d mods.\n\n", len(mods))
@@ -284,21 +350,74 @@ func readme(req PackRequest, mods []Mod, format string) string {
 	if format == PackMrpack {
 		out.WriteString("Este es un pack de Modrinth (.mrpack).\n")
 		out.WriteString("Abrilo con Prism Launcher, ATLauncher o la app de Modrinth: el launcher\n")
-		out.WriteString("instala Minecraft, Fabric y los mods solo.\n")
+		fmt.Fprintf(&out, "instala Minecraft, %s y los mods solo.\n", loaderName(req.LoaderKind))
 		return out.String()
 	}
 
 	out.WriteString("Como instalarlo:\n")
-	out.WriteString("  1. Instala Fabric Loader")
+	fmt.Fprintf(&out, "  1. Instala %s", loaderName(req.LoaderKind))
 	if req.Loader != "" {
 		fmt.Fprintf(&out, " %s", req.Loader)
 	}
-	fmt.Fprintf(&out, " para Minecraft %s (https://fabricmc.net/use/installer/).\n", req.Game)
+	fmt.Fprintf(&out, " para Minecraft %s.\n", req.Game)
 	out.WriteString("  2. Copia la carpeta mods/ dentro de tu carpeta .minecraft.\n")
 	out.WriteString("  3. Si el pack trae config/, copiala tambien.\n")
-	out.WriteString("  4. Abre el launcher de Fabric y entra al servidor.\n\n")
+	fmt.Fprintf(&out, "  4. Abre el launcher de %s y entra al servidor.\n\n", loaderName(req.LoaderKind))
 	out.WriteString("Los mods que son solo del servidor no estan incluidos.\n")
 	return out.String()
+}
+
+// ErrLoaderUnknown reports a folder whose jars do not say which loader they
+// belong to, so the caller has to name it.
+var ErrLoaderUnknown = errors.New("the folder does not say which loader it belongs to")
+
+// DetectLoader reports the loader the jars belong to. An empty folder or one
+// holding only unreadable jars says nothing (ErrLoaderUnknown), and a folder
+// holding more than one loader is refused, because a pack installs exactly one.
+func DetectLoader(mods []Mod) (string, error) {
+	seen := make(map[string]bool, 3)
+	for _, mod := range mods {
+		if mod.Loader != "" {
+			seen[mod.Loader] = true
+		}
+	}
+	switch len(seen) {
+	case 0:
+		return "", fmt.Errorf("%w: pass the publisher (fabric, neoforge or forge)", ErrLoaderUnknown)
+	case 1:
+		for loader := range seen {
+			return loader, nil
+		}
+	}
+	loaders := make([]string, 0, len(seen))
+	for loader := range seen {
+		loaders = append(loaders, loader)
+	}
+	sort.Strings(loaders)
+	return "", fmt.Errorf("the folder mixes %s; a pack installs one loader", strings.Join(loaders, " and "))
+}
+
+// dependencyKey is the name a launcher expects in the pack dependencies.
+func dependencyKey(kind string) string {
+	switch kind {
+	case LoaderFabric:
+		return "fabric-loader"
+	case LoaderNeoForge:
+		return "neoforge"
+	case LoaderForge:
+		return "forge"
+	default:
+		return ""
+	}
+}
+
+// packLoaderName is how the readme names a loader. Fabric kept its full name
+// in the text every earlier pack carried, so it stays.
+func packLoaderName(kind string) string {
+	if kind == LoaderFabric {
+		return "Fabric Loader"
+	}
+	return loaderName(kind)
 }
 
 // safeName turns a pack name into a file name.

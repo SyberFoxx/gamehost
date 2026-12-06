@@ -35,6 +35,17 @@ type Result struct {
 // The archive replaces archivePath atomically: it is written to a temporary
 // file in the same directory and renamed.
 func Create(archivePath, dir string) (Result, error) {
+	return CreateExcept(archivePath, dir, nil)
+}
+
+// CreateExcept archives dir without the named top-level entries. The installer
+// can rebuild a game's libraries, so a safety archive before an update leaves
+// them out and keeps the world, the configs and the mods.
+func CreateExcept(archivePath, dir string, skip []string) (Result, error) {
+	skipped := make(map[string]bool, len(skip))
+	for _, name := range skip {
+		skipped[filepath.Clean(name)] = true
+	}
 	info, err := os.Stat(dir)
 	if err != nil {
 		return Result{}, fmt.Errorf("inspect %q: %w", dir, err)
@@ -66,6 +77,12 @@ func Create(archivePath, dir string) (Result, error) {
 			return err
 		}
 		if rel == "." {
+			return nil
+		}
+		if skipped[rel] {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
 			return nil
 		}
 

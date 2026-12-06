@@ -60,6 +60,32 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
   manifest of the selected loader is reported as "wrong loader", not as unreadable.
 - **S15.** The lobby offers the same creation, scan and pack flows the CLI has. Nothing that can
   create a server or build a pack may exist only in the command line.
+- **S16.** NeoForge for Minecraft 1.20.1 resolves from the coordinate it is actually published at
+  (`net/neoforged/forge`, id `1.20.1-47.1.x`), not only from `net/neoforged/neoforge`, and its
+  install and launch read the same artifact group. The list is still read from maven, never
+  hardcoded.
+- **S17.** A jar whose metadata belongs to another loader is a blocker, reported as "wrong loader"
+  and naming both, never as compatible. (This completes S14.)
+- **S19.** The version list is the loader's own: a Forge or NeoForge server only offers the
+  Minecraft releases that loader publishes a build for, read from its metadata, never a hardcoded
+  list, and the order is the catalog's order (newest first), never a map's.
+- **S20.** A specific loader build can be pinned from the command line (`--mc-loader`) and from the
+  lobby, checked against the published builds before the instance is created. The default is the
+  newest stable NeoForge build, the recommended Forge one and the newest stable Fabric one.
+- **S21.** A Forge version older than 1.17 installs and launches with its own layout: the jar the
+  installer writes, started with `-jar`, from the data directory. No version may be offered that
+  the driver cannot install.
+- **S22.** A jar carrying a dependency under `META-INF/jarjar/` provides the ids those jars declare,
+  so a bundled dependency is never reported as missing.
+- **S23.** `mcmod.info`, the metadata Forge read before 1.13, is read like the modern manifests:
+  id, name, version, game version and required mods.
+- **S24.** A `java` dependency declared by a Forge or NeoForge mod is checked against the Java the
+  server runs, as a blocker, instead of being ignored.
+- **S25.** The scan says when a manifest declares no side, so an offline run does not imply the
+  jars decided something they cannot.
+- **S18.** A pack never guesses the loader: the loader kind comes from the request
+  (`--mc-publisher`, and the same row in the lobby) or from an unambiguous scan, and when it is
+  unknown an `.mrpack` is refused instead of being written without a loader.
 - **S11.** A folder of jars can be scanned: `fabric.mod.json` is read, the game version,
   the loader and the Java are checked, and each mod is classified as client, server or both.
   A mod whose metadata says nothing is reported as unverified, never as compatible.
@@ -84,16 +110,40 @@ Checked live on 2026-12-04, because the version scheme changed since the last re
 | T6b | Scan a folder of jars, read `fabric.mod.json`, report compatibility | S11 | inline | done |
 | T6c | Client/server split: jar `environment` plus Modrinth by hash | S11 | inline | done |
 | T6d | Client pack: `.zip` with `mods/` and `config/`, plus `.mrpack` | S12 | inline | done |
-| T7a | NeoForge: metadata, install, launch | S13 | pending | pending |
-| T7b | Forge: metadata, install, launch | S13 | pending | pending |
-| T7c | TOML mod metadata for both loaders | S14 | pending | pending |
-| T7d | Packs per loader: `neoforge` and `forge` dependency nodes | S12, S13 | pending | pending |
+| T7a | NeoForge: metadata, install, launch | S13 | inline | done |
+| T7b | Forge: metadata, install, launch | S13 | inline | done |
+| T7c | TOML mod metadata for both loaders | S14 | inline | done |
+| T7d | Packs per loader: `neoforge` and `forge` dependency nodes | S12, S13 | inline | done |
 | T7e | Lobby parity: create, scan and pack in the TUI | S15 | inline | done |
 | T8 | Doctor: Java presence and the installed majors | S1 | inline | done |
+| T9a | NeoForge 1.20.1: its coordinate, installer and argument path | S16 | inline | done |
+| T9b | Wrong loader is a blocker in the scan | S14, S17 | inline | done |
+| T9c | Pack loader kind from the publisher, refuse when unknown | S12, S18, S15 | inline | done |
+| T10a | Version list per loader, and a deterministic order | S19 | inline | done |
+| T10b | Pin a loader build, checked against the published ones | S20 | inline | done |
+| T10c | Forge before 1.17: jar install and `-jar` launch | S21 | inline | done |
+| T10d | `META-INF/jarjar` packaged dependencies | S22 | inline | done |
+| T10e | `mcmod.info` for the 1.12.2 era | S23 | inline | done |
+| T10f | Java dependency check for TOML mods | S24 | inline | done |
+| T10g | Offline scan naming the missing side | S25 | inline | done |
 
-## Next implementation: Forge and NeoForge
+## Forge and NeoForge: contract verified
 
-Endpoints checked on 2026-12-04, before any code:
+Run for real on 2026-12-04, through the driver, on Java 25:
+
+- NeoForge `26.3.0.119` for Minecraft `26.3`: installer downloaded with its published sha1,
+  `--installServer .` in the data directory, 5.8 s, server booted and stopped clean.
+- Forge `66.1.9` for Minecraft `26.3`: same path, 10.7 s, server booted and stopped clean.
+- Both write `run.sh`, `run.bat` and `user_jvm_args.txt` next to `libraries/`, and the launch is
+  `java <heap> @user_jvm_args.txt @<libraries argument file> nogui` with the data directory as the
+  working directory.
+- The libraries force a layout change for these two: `libraries/`, the argument file and the world
+  must share one directory, so a launcher build installs into the data directory and `ServerPath`
+  answers from there. Cost to remember: a Forge data directory weighs 196 MB, a NeoForge one 141 MB,
+  so the pre-update archive copies the libraries too. Excluding `libraries/` from the archive is a
+  follow-up.
+
+Endpoints checked before coding:
 
 - NeoForge publishes its versions at
   `https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml`. The ids encode the
@@ -110,10 +160,39 @@ Endpoints checked on 2026-12-04, before any code:
 
 ## Log
 
+- L18. "arregla tood lo de forge y neofroge del 1 al 7 todo de forma correcta y profesioanl y subes
+  loscambios y me dices que falta cuando termines". T10a-T10g landed and were run where a live check
+  is possible: the Forge list only shows 26.3 and the releases it builds (15 of them), NeoForge the
+  same plus 1.20.1, `--mc-loader 9.9.9` is refused before anything downloads, and a fully specified
+  create still reads the Java major (Java 8 for 1.16.5). The 1.16.5 install through the driver
+  left `forge-1.16.5-36.2.34.jar` in the data directory and said so; the server was not booted
+  because that version needs Java 8 and only 17, 21 and 25 are installed.
+- L17. T9a, T9b and T9c landed and were run for real. NeoForge `1.20.1-47.1.106` came from
+  `net/neoforged/forge`, installed in 16 s on Java 17, booted a world in 9.0 s and stopped clean;
+  `show` names `neoforge 1.20.1 (1.20.1-47.1.106)`. A Forge jar declaring `[26.3]` scanned against
+  a NeoForge target is now a blocker ("is built for Forge, this server runs NeoForge") and stays
+  clean against a Forge one. A pack of an empty folder is refused instead of written without a
+  loader; `--mc-publisher forge --loader 66.1.9` writes `forge` in the index; a folder mixing
+  Forge and NeoForge jars is refused even when the publisher was named; an `.mrpack` without
+  `--loader` is refused. The lobby grew the same loader row, checked by the pack review test.
+- L16. "ok arreglemos lo que rompe hoy". Three defects the author saw when asking what was missing:
+  NeoForge 1.20.1 was unresolvable because it lives under `net/neoforged/forge`; a Forge jar
+  scanned against a NeoForge target passed as clean; and a pack with no loader version was written
+  without any loader key (and one with `--loader` on a Forge folder wrote `fabric-loader`).
+
 - L1. Request quoted above: vanilla+Paper, all versions, mods optional, interactive, CLI and TUI,
   modern TUI.
 - L2. Verified the catalogs before writing anything; found the Paper v2 sunset and the new year-based
   Mojang versions. Recorded in `docs/design.md`.
+- L15. T7c and T7d landed. A jar is now recognised by the manifest its loader reads (`fabric.mod.json`,
+  `META-INF/mods.toml`, `META-INF/neoforge.mods.toml`), required dependencies are read with either
+  marker (Forge `mandatory`, NeoForge `type`), and Maven ranges like `[1.21, 1.21.1)` are evaluated.
+  Verified with the real JEI jars: the NeoForge build fits `26.3`, the Forge build for 1.21.1 is a
+  blocker on 26.3, and Modrinth supplies the side. Packs now write `neoforge` or `forge` in the
+  Modrinth index and refuse a folder that mixes loaders.
+- L14. T7a and T7b landed and were run for real (see the section above). Both loaders are selectable
+  from the CLI and the lobby, install through their own installer in the data directory, and launch
+  through the argument file they write.
 - L13. The lobby reached full parity with the command line for mods: the scan form takes the Java
   major, the side filter and the online switch; the rows carry id, side, source and status; the
   missing and duplicated sections are drawn; and the pack form opens a review that names how many

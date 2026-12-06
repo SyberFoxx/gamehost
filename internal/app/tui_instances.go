@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -107,10 +109,17 @@ func lobbyCreate(settings tui.Settings) (tui.Detail, error) {
 	if err != nil {
 		return tui.Detail{}, err
 	}
-	if opts.Game == instance.GameMinecraft && opts.MinecraftPublisher == minecraft.PublisherFabric && opts.MinecraftLoader == "" {
-		// Same deal as Java: without a loader the instance cannot validate.
-		if loader, err := (catalogSource{}).Loader(context.Background(), opts.MinecraftVersion); err == nil {
-			opts.MinecraftLoader = loader
+	if opts.Game == instance.GameMinecraft && isModLoader(opts.MinecraftPublisher) {
+		if opts.MinecraftLoader == "" {
+			// Same deal as Java: without a loader the instance cannot validate.
+			if loader, err := (catalogSource{}).Loader(context.Background(), opts.MinecraftPublisher, opts.MinecraftVersion); err == nil {
+				opts.MinecraftLoader = loader
+			}
+		} else if err := checkLoaderBuild(context.Background(), catalogSource{},
+			opts.MinecraftPublisher, opts.MinecraftVersion, opts.MinecraftLoader); err != nil && errors.Is(err, ErrUsage) {
+			// An unreadable catalog is not a refusal; the install will fail on
+			// its own if the build is wrong.
+			return tui.Detail{}, err
 		}
 	}
 	if opts.Game == instance.GameMinecraft && opts.MinecraftJava == 0 {
@@ -302,7 +311,22 @@ func minecraftOptions(settings tui.Settings, opts instance.Options, fresh bool) 
 		}
 		opts.MinecraftPublisher = publisher
 		opts.MinecraftVersion = version
+		opts.MinecraftLoader = strings.TrimSpace(settings.MinecraftLoader)
 		opts.EULA = settings.EULA == "yes"
+		opts.MinecraftOnlineMode = settings.OnlineMode != "no"
+	} else {
+		props := maps.Clone(opts.MinecraftProperties)
+		if props == nil {
+			props = map[string]string{}
+		}
+		setProperty(props, "motd", strings.TrimSpace(settings.Motd))
+		setProperty(props, "difficulty", strings.TrimSpace(settings.Difficulty))
+		setProperty(props, "view-distance", strings.TrimSpace(settings.ViewDistance))
+		setProperty(props, "simulation-distance", strings.TrimSpace(settings.SimulationDistance))
+		if len(props) == 0 {
+			props = nil
+		}
+		opts.MinecraftProperties = props
 		opts.MinecraftOnlineMode = settings.OnlineMode != "no"
 	}
 
@@ -470,9 +494,30 @@ func settingsOf(inst instance.Instance) tui.Settings {
 		MinecraftVersion:   minecraftVersion(inst),
 		EULA:               minecraftEULA(inst),
 		OnlineMode:         minecraftOnlineMode(inst),
+		Motd:               propertyValue(inst, "motd"),
+		Difficulty:         propertyValue(inst, "difficulty"),
+		ViewDistance:       propertyValue(inst, "view-distance"),
+		SimulationDistance: propertyValue(inst, "simulation-distance"),
 		BackupEvery:        inst.Backup.Every,
 		BackupKeep:         strconv.Itoa(inst.Backup.Keep),
 	}
+}
+
+// propertyValue returns one stored server.properties key.
+func propertyValue(inst instance.Instance, key string) string {
+	if inst.Minecraft == nil {
+		return ""
+	}
+	return inst.Minecraft.Properties[key]
+}
+
+// setProperty stores one key, dropping it when the form left it empty.
+func setProperty(props map[string]string, key, value string) {
+	if value == "" {
+		delete(props, key)
+		return
+	}
+	props[key] = value
 }
 
 // minecraftPublisher returns the stored build, empty for other games.
@@ -515,16 +560,24 @@ func lobbyScanFolder(settings tui.ScanSettings) (tui.FolderReport, error) {
 	}
 
 	footer := "sides come from the jars"
+	if needsModrinthForSides(mods) {
+		footer = "these manifests declare no side: without Modrinth every mod stays unknown"
+	}
 	if !settings.Offline {
 		matched, err := minecraft.Identify(context.Background(), mods, minecraft.NewModrinth())
 		if err != nil {
 			footer = "Modrinth was not reachable, so the sides come from the jars"
+			if needsModrinthForSides(mods) {
+				footer = "Modrinth was not reachable and these manifests declare no side"
+			}
 		} else {
 			footer = fmt.Sprintf("checked %d of %d jars against Modrinth", matched, len(mods))
 		}
 	}
 
-	target := minecraft.Target{Game: settings.Game, Loader: settings.Loader, Java: settings.Java}
+	target := minecraft.Target{
+		Game: settings.Game, Loader: settings.Loader, Kind: settings.Publisher, Java: settings.Java,
+	}
 	rows := make([][2]string, 0, len(mods))
 	report := tui.FolderReport{Total: len(mods)}
 	for _, mod := range mods {
@@ -608,6 +661,7 @@ func lobbyWritePack(settings tui.PackSettings, keepUnknown bool) (tui.PackOutcom
 		Name:        settings.Name,
 		Game:        settings.Game,
 		Loader:      settings.Loader,
+		LoaderKind:  settings.Publisher,
 		Format:      settings.Format,
 		Include:     settings.Include,
 		KeepUnknown: keepUnknown,
@@ -620,6 +674,7 @@ func lobbyWritePack(settings tui.PackSettings, keepUnknown bool) (tui.PackOutcom
 	}
 	return tui.PackOutcome{
 		Path:     result.Path,
+		Paths:    result.Paths,
 		Mods:     result.Mods,
 		Embedded: result.Embedded,
 		LeftOut:  len(mods) - len(selected),

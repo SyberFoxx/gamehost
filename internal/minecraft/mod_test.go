@@ -403,3 +403,103 @@ func TestMissingReadsNestedModules(t *testing.T) {
 		t.Errorf("missing = %v, want none: the bundle ships that module", got)
 	}
 }
+
+// covers a fabric.mod.json whose ranges are arrays
+func TestDecodeModArrayRanges(t *testing.T) {
+	t.Parallel()
+
+	body := []byte(`{
+		"schemaVersion": 1,
+		"id": "jei",
+		"version": "15.75.0",
+		"environment": "both",
+		"depends": {"minecraft": "1.20.1", "fabric-api": ["<0.90", ">=0.92"]},
+		"breaks": {"mezz_config_gui": ["<0.7.1"]}
+	}`)
+	mod, err := DecodeMod(body)
+	if err != nil {
+		t.Fatalf("DecodeMod() error = %v", err)
+	}
+	if got := mod.Depends["fabric-api"]; got != "<0.90 || >=0.92" {
+		t.Errorf("fabric-api range = %q", got)
+	}
+	if got := mod.Breaks["mezz_config_gui"]; got != "<0.7.1" {
+		t.Errorf("breaks range = %q", got)
+	}
+	if issues := mod.Check(Target{Game: "1.20.1"}); len(issues) != 0 {
+		t.Errorf("issues = %v", issues)
+	}
+}
+
+// covers the alternatives an array range joins
+func TestSatisfiesAlternatives(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		predicate string
+		version   string
+		want      bool
+	}{
+		{">=1.0 || <0.5", "1.2", true},
+		{">=1.0 || <0.5", "0.4", true},
+		{">=1.0 || <0.5", "0.7", false},
+		{">=0.92 || <0.90", "0.95", true},
+	}
+	for _, c := range cases {
+		if got := satisfies(c.predicate, c.version); got != c.want {
+			t.Errorf("satisfies(%q, %q) = %v, want %v", c.predicate, c.version, got, c.want)
+		}
+	}
+}
+
+// covers a standalone jar-in-jar wrapper, the shape MezzConfig ships
+func TestReadModJarJarWrapper(t *testing.T) {
+	t.Parallel()
+
+	inner := jarBytes(t, map[string][]byte{"META-INF/mods.toml": []byte(`modLoader="javafml"
+loaderVersion="[47,)"
+[[mods]]
+modId="mezz_config"
+version="0.7.1"
+[[dependencies.mezz_config]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.20.1]"
+`)})
+	dir := t.TempDir()
+	writeJarBytes(t, dir, "mezz_config-standalone.jar", map[string][]byte{
+		"META-INF/jarjar/mezz_config-0.7.1.jar": inner,
+	})
+
+	mod, err := ReadMod(filepath.Join(dir, "mezz_config-standalone.jar"))
+	if err != nil {
+		t.Fatalf("ReadMod() error = %v", err)
+	}
+	if mod.ID != "mezz_config" || mod.Version != "0.7.1" || mod.Loader != LoaderForge {
+		t.Errorf("mod = %+v", mod)
+	}
+	if issues := mod.Check(Target{Game: "1.20.1", Kind: LoaderForge}); len(issues) != 0 {
+		t.Errorf("issues = %v", issues)
+	}
+}
+
+// covers the manifest and index spellings of the same version
+func TestSameVersion(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		left, right string
+		want        bool
+	}{
+		{"9.2.14", "9.2.14+fabric", true},
+		{"1.20.1-85-FABRIC", "1.20.1-85-fabric", true},
+		{"0.92.13+1.20.1", "0.92.13+1.20.1", true},
+		{"15.56.0.205", "15.56.0.205", true},
+		{"9.2.14", "9.3.1+fabric", false},
+	}
+	for _, c := range cases {
+		if got := sameVersion(c.left, c.right); got != c.want {
+			t.Errorf("sameVersion(%q, %q) = %v, want %v", c.left, c.right, got, c.want)
+		}
+	}
+}

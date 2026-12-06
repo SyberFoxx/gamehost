@@ -15,6 +15,10 @@ import (
 	"github.com/syberfoxx/gamehost/internal/atomicfile"
 )
 
+// clientAgent identifies gamehost to the public APIs. Modrinth rejects
+// requests that do not name their client.
+const clientAgent = "gamehost (github.com/syberfoxx/gamehost)"
+
 // maxBody caps one catalog response. The manifest and a build list are far
 // smaller; the cap only stops a wrong URL from filling memory.
 const maxBody = 16 << 20
@@ -35,6 +39,7 @@ func (h HTTPFetcher) Get(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("get %s: %w", url, err)
 	}
+	req.Header.Set("User-Agent", clientAgent)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("get %s: %w", url, err)
@@ -62,7 +67,7 @@ func (h HTTPFetcher) Post(ctx context.Context, url string, body []byte) ([]byte,
 		return nil, fmt.Errorf("post %s: %w", url, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "gamehost (github.com/syberfoxx/gamehost)")
+	req.Header.Set("User-Agent", clientAgent)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -149,6 +154,7 @@ func (o HTTPOpener) Open(ctx context.Context, url string) (io.ReadCloser, error)
 	if err != nil {
 		return nil, fmt.Errorf("download %s: %w", url, err)
 	}
+	req.Header.Set("User-Agent", clientAgent)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("download %s: %w", url, err)

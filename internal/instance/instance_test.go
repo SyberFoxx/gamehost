@@ -479,3 +479,54 @@ func TestParseMemory(t *testing.T) {
 		}
 	}
 }
+
+// covers the extra server.properties keys config accepts
+func TestMinecraftProperties(t *testing.T) {
+	t.Parallel()
+
+	options := func(properties map[string]string) Options {
+		return Options{
+			Game:                GameMinecraft,
+			MaxPlayers:          8,
+			Port:                25565,
+			WorldName:           "world",
+			MinecraftPublisher:  "fabric",
+			MinecraftVersion:    "1.20.1",
+			MinecraftLoader:     "0.15.0",
+			MinecraftProperties: properties,
+			MinecraftOnlineMode: true,
+			EULA:                true,
+			Memory:              "2g",
+			InstallDir:          t.TempDir(),
+			DataDir:             t.TempDir(),
+		}
+	}
+
+	good, err := New("mc", options(map[string]string{
+		"motd":                "hola",
+		"difficulty":          "hard",
+		"view-distance":       "8",
+		"simulation-distance": "6",
+	}))
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	if good.Minecraft.Properties["motd"] != "hola" {
+		t.Errorf("properties = %v", good.Minecraft.Properties)
+	}
+
+	bad := map[string]map[string]string{
+		"managed max-players": {"max-players": "5"},
+		"bad key":             {"bad key": "x"},
+		"newline":             {"motd": "two\nlines"},
+		"view distance":       {"view-distance": "99"},
+	}
+	for name, properties := range bad {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := New("mc", options(properties)); !errors.Is(err, ErrInvalid) {
+				t.Errorf("New(%v) error = %v, want ErrInvalid", properties, err)
+			}
+		})
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -33,8 +34,9 @@ func runCreate(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	clusterToken := fs.String("cluster-token", "", "Klei cluster token (dontstarvetogether online only)")
 	offline := fs.Bool("offline", false, "LAN-only cluster without a Klei token (dontstarvetogether only)")
 	caves := fs.Bool("caves", false, "run the Caves shard next to the Master (dontstarvetogether only)")
-	mcPublisher := fs.String("mc-publisher", "", "minecraft server build: vanilla, paper or fabric, asked when empty")
+	mcPublisher := fs.String("mc-publisher", "", "minecraft server build: vanilla, paper, fabric, neoforge or forge, asked when empty")
 	mcVersion := fs.String("mc-version", "", "minecraft version id such as 26.3 (minecraft only, required)")
+	mcLoader := fs.String("mc-loader", "", "loader build the server pins, such as 0.20.1, 47.3.0 or 26.3.0.119; newest stable when empty")
 	eula := fs.Bool("eula", false, "accept Mojang's EULA (minecraft only); the server will not start without it")
 	onlineMode := fs.Bool("online-mode", true, "require premium accounts (minecraft only); false lets cracked clients in")
 	backupEvery := fs.String("backup-every", "", "scheduled backup interval such as 24h; off by default")
@@ -107,6 +109,7 @@ func runCreate(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		plan := minecraftPlan{
 			Publisher:     *mcPublisher,
 			Version:       *mcVersion,
+			Loader:        *mcLoader,
 			EULA:          *eula,
 			OnlineMode:    *onlineMode,
 			OnlineModeSet: set["online-mode"],
@@ -187,8 +190,10 @@ var flagGames = map[string][]string{
 	"caves":          {instance.GameDontStarveTogether},
 	"mc-publisher":   {instance.GameMinecraft},
 	"mc-version":     {instance.GameMinecraft},
+	"mc-loader":      {instance.GameMinecraft},
 	"eula":           {instance.GameMinecraft},
 	"online-mode":    {instance.GameMinecraft},
+	"property":       {instance.GameMinecraft},
 }
 
 // rejectForeignFlags refuses flags that belong to another game.
@@ -237,6 +242,32 @@ func optionsOf(inst instance.Instance) instance.Options {
 	}, inst)
 }
 
+// propertyFlag collects repeatable --property key=value flags.
+type propertyFlag map[string]string
+
+func (p propertyFlag) String() string {
+	keys := slices.Sorted(maps.Keys(p))
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, key+"="+p[key])
+	}
+	return strings.Join(parts, ",")
+}
+
+// Set adds one key, keeping the last value when it repeats.
+func (p *propertyFlag) Set(value string) error {
+	key, val, ok := strings.Cut(value, "=")
+	key = strings.TrimSpace(key)
+	if !ok || key == "" {
+		return fmt.Errorf("a property looks like key=value")
+	}
+	if *p == nil {
+		*p = propertyFlag{}
+	}
+	(*p)[key] = val
+	return nil
+}
+
 // optionsOf keeps the Minecraft build when an instance is rebuilt, so editing a
 // setting never drops the version the player chose.
 func withMinecraft(opts instance.Options, inst instance.Instance) instance.Options {
@@ -247,6 +278,7 @@ func withMinecraft(opts instance.Options, inst instance.Instance) instance.Optio
 		opts.MinecraftJava = inst.Minecraft.Java
 		opts.EULA = inst.Minecraft.EULA
 		opts.MinecraftOnlineMode = inst.Minecraft.OnlineMode
+		opts.MinecraftProperties = maps.Clone(inst.Minecraft.Properties)
 	}
 	return opts
 }
@@ -333,6 +365,9 @@ func runConfig(args []string, stdout, stderr io.Writer) error {
 	clusterToken := fs.String("cluster-token", "", "Klei cluster token, empty clears it (dontstarvetogether only)")
 	offline := fs.Bool("offline", false, "run the cluster on the LAN without a Klei token (dontstarvetogether only)")
 	caves := fs.Bool("caves", false, "run the Caves shard next to the Master (dontstarvetogether only)")
+	onlineMode := fs.Bool("online-mode", true, "require premium accounts (minecraft only); false lets cracked clients in")
+	var properties propertyFlag
+	fs.Var(&properties, "property", "extra server.properties key=value; repeatable (minecraft only)")
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return usageError(err)
 	}
@@ -423,6 +458,27 @@ func runConfig(args []string, stdout, stderr io.Writer) error {
 		}
 		if set["caves"] {
 			opts.Caves = *caves
+		}
+	case instance.GameMinecraft:
+		if set["max-players"] {
+			opts.MaxPlayers = *maxPlayers
+		}
+		if set["port"] {
+			opts.Port = *port
+		}
+		if set["memory"] {
+			opts.Memory = *memory
+		}
+		if set["online-mode"] {
+			opts.MinecraftOnlineMode = *onlineMode
+		}
+		if set["property"] {
+			if opts.MinecraftProperties == nil {
+				opts.MinecraftProperties = make(map[string]string, len(properties))
+			}
+			for key, value := range properties {
+				opts.MinecraftProperties[key] = value
+			}
 		}
 	}
 	if set["backup-every"] {
@@ -561,8 +617,12 @@ func instanceRows(inst instance.Instance) [][2]string {
 		if build.Java > 0 {
 			java = fmt.Sprintf("%d", build.Java)
 		}
-		return append(rows,
-			[2]string{"build", build.Publisher + " " + build.Version},
+		label := build.Publisher + " " + build.Version
+		if build.LoaderVersion != "" {
+			label += " (" + build.LoaderVersion + ")"
+		}
+		rows = append(rows,
+			[2]string{"build", label},
 			[2]string{"java", java},
 			[2]string{"eula", yesNo(build.EULA)},
 			[2]string{"premium", yesNo(build.OnlineMode)},
@@ -570,6 +630,10 @@ func instanceRows(inst instance.Instance) [][2]string {
 			[2]string{"max players", fmt.Sprint(inst.MaxPlayers)},
 			[2]string{"scheduled backup", backupSummary(inst.Backup)},
 		)
+		for _, key := range slices.Sorted(maps.Keys(build.Properties)) {
+			rows = append(rows, [2]string{"property " + key, build.Properties[key]})
+		}
+		return rows
 	}
 	if inst.Game == instance.GameDontStarveTogether {
 		token := "(none)"

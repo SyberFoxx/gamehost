@@ -216,6 +216,104 @@ gamehost start zomboid --detach
 del archivo no se toca. Hacen falta con el servidor parado porque el ini pertenece al servidor. En
 el TUI, la pantalla `Mods` ofrece lo mismo con `a`, `w` y `d`.
 
+### Minecraft
+
+Minecraft no se instala con SteamCMD: `gamehost` baja el servidor de Mojang, Paper o el loader que
+elijas. Al crear la instancia elegís la versión de Minecraft y si el servidor lleva mods:
+
+```bash
+gamehost create mi-mundo --game minecraft --mc-version 1.21.4 --mc-publisher fabric
+gamehost create mi-mundo --game minecraft --mc-version 1.20.1 --mc-publisher forge --mc-loader 47.3.0
+gamehost create mi-mundo --game minecraft --mc-version 1.21.4 --mc-publisher vanilla
+```
+
+`--mc-publisher` acepta `vanilla`, `paper`, `fabric`, `neoforge` y `forge`. Solo los tres últimos
+llevan mods; Paper lleva plugins, no mods. Si no fijás `--mc-loader`, se usa el build recomendado
+(Forge) o el último estable (Fabric y NeoForge); el valor se valida contra los builds publicados.
+
+El EULA siempre se muestra y su respuesta por defecto es sí, porque el servidor no arranca sin él.
+`online-mode` también se pregunta: con `--online-mode=false` dejás entrar clientes sin cuenta, algo
+que solo tiene sentido si el servidor no está expuesto a internet. El arranque es
+`gamehost start mi-mundo --detach`; `gamehost show mi-mundo` imprime las rutas de archivos y datos.
+
+Para jugar con amigos detrás de CGNAT usá ZeroTier: todos entran a la misma red y se conectan a la
+IP de ZeroTier del host. Dejá `server-ip` vacío; el servidor escucha en todas las interfaces.
+
+Mods (solo Fabric, Forge y NeoForge):
+
+```bash
+gamehost mods search mi-mundo jei            # qué hay para tu versión y loader
+gamehost mods add mi-mundo jei               # baja el último release y sus dependencias
+gamehost mods add mi-mundo ./mi-mod.jar      # un jar que ya tenés
+gamehost mods add mi-mundo jei --version 15.2.0.27
+gamehost mods list mi-mundo                  # archivo, id, versión, lado y estado
+gamehost mods outdated mi-mundo              # qué tiene un build más nuevo publicado
+gamehost mods remove mi-mundo jei.jar
+```
+
+`mods add` y `mods remove` piden el servidor parado. Un mod solo de cliente se rechaza con un
+mensaje; uno que no declara lado se instala con aviso. `mods list --offline` no consulta Modrinth y
+deja el lado como `unknown` en vez de inventarlo. En el TUI, la pantalla `Mods` muestra la misma
+tabla: `a` agrega, `s` busca e instala, `u` revisa builds nuevos y `d` borra el jar
+seleccionado. `mods outdated` no descarga ni borra nada: solo compara lo instalado con lo publicado
+(último release y último build de cualquier canal), con una consulta por mod. El TUI hace ese
+chequeo en segundo plano al abrir `Mods` y muestra `N update(s) available` debajo de la tabla, sin
+bloquear la pantalla.
+
+Para pasarle el modpack a un amigo:
+
+```bash
+gamehost mods pack ./mods --out ./pack --mc-version 1.20.1 --mc-publisher forge --loader 47.3.0
+```
+
+Genera un `.zip` (jars adentro, instalación manual) o un `.mrpack` (importable en Prism, ATLauncher
+o Modrinth App). No es universal: MultiMC, CurseForge y el launcher oficial no leen `.mrpack`.
+`--format both` escribe los dos en una sola corrida; el TUI ofrece la misma opción.
+
+Para importar el pack de un amigo en un servidor ya creado:
+
+```bash
+gamehost mods import mi-mundo ./pack.mrpack
+```
+
+El import exige que la versión de Minecraft y el build del loader coincidan con el servidor. Verifica
+cada jar contra su sha512, saltea los que ya están con el mismo hash y los que son solo de cliente,
+y extrae `overrides/` (configs y jars locales) en la carpeta de datos. Un archivo que falla se
+informa y el resto sigue; el servidor tiene que estar parado.
+
+### Ajustes del servidor
+
+```bash
+gamehost config mi-mundo --max-players 10 --online-mode=false
+gamehost config mi-mundo --property motd=Servidor de amigos --property view-distance=8
+gamehost config mi-mundo --property simulation-distance=6
+```
+
+`--property` acepta cualquier clave de `server.properties` salvo las que maneja el driver
+(`server-ip`, `server-port`, `max-players`, `online-mode`, `level-name`, `level-seed`), que tienen su
+propio flag. Se guarda en la instancia y se mezcla en `server.properties` en cada arranque, sin tocar
+las líneas que hayas escrito a mano. `view-distance` y `simulation-distance` van de 3 a 32. En el
+TUI, `Settings` muestra máximo de jugadores, premium, puerto, memoria, MOTD, dificultad y las dos
+distancias; el `--property` genérico es solo por consola.
+
+### Whitelist y operadores
+
+```bash
+gamehost whitelist mi-mundo on
+gamehost whitelist mi-mundo add Steve
+gamehost ops mi-mundo add Steve --level 4
+gamehost whitelist mi-mundo list
+gamehost whitelist mi-mundo remove Steve
+```
+
+El servidor tiene que estar parado. El UUID que se guarda depende de `online-mode`: el de Mojang si
+es premium, o el offline derivado del nombre si no lo es. Si cambiás `online-mode`, volvé a agregar
+a los jugadores. En el TUI, `Players` lista las dos listas y permite agregar, borrar y prender o
+apagar la whitelist.
+
+El backup previo a `update` ya no copia `libraries/` ni el caché `.fabric/`: son cientos de megas
+que el instalador puede volver a bajar. Los backups manuales y los programados siguen copiando todo.
+
 ## 5. Qué es un shard y por qué existe
 
 Un **shard** es una copia del mundo que corre en su propio proceso. Don't Starve Together separa

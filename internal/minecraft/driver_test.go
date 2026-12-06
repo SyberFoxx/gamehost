@@ -81,7 +81,7 @@ func TestInstallWritesJar(t *testing.T) {
 		t.Fatalf("Install() error = %v", err)
 	}
 
-	got, err := os.ReadFile(installer.ServerPath(inst.InstallDir))
+	got, err := os.ReadFile(installer.ServerPath(inst))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestInstallRejectsBadHash(t *testing.T) {
 	if !errors.Is(err, ErrHash) {
 		t.Fatalf("error = %v, want %v", err, ErrHash)
 	}
-	if _, statErr := os.Stat(installer.ServerPath(inst.InstallDir)); !errors.Is(statErr, os.ErrNotExist) {
+	if _, statErr := os.Stat(installer.ServerPath(inst)); !errors.Is(statErr, os.ErrNotExist) {
 		t.Errorf("server.jar exists after a bad hash: %v", statErr)
 	}
 }
@@ -214,5 +214,41 @@ func TestHeapMB(t *testing.T) {
 		if got != want {
 			t.Errorf("heapMB(%q) = %d, want %d", memory, got, want)
 		}
+	}
+}
+
+// covers the extra settings config stores being merged at start
+func TestPrepareMergesExtraProperties(t *testing.T) {
+	t.Parallel()
+
+	inst := newInstance(t, true)
+	inst.Minecraft.Properties = map[string]string{
+		"motd":          "servidor de amigos",
+		"difficulty":    "hard",
+		"view-distance": "8",
+	}
+	if err := os.MkdirAll(inst.DataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(inst.DataDir, PropertiesName)
+	if err := os.WriteFile(path, []byte("motd=old\nfoo=bar\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := (Runner{}).Prepare(inst); err != nil {
+		t.Fatalf("Prepare() error = %v", err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(body)
+	for _, want := range []string{"motd=servidor de amigos", "difficulty=hard", "view-distance=8", "foo=bar"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("server.properties missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "motd=old") {
+		t.Errorf("the stored property did not win:\n%s", got)
 	}
 }

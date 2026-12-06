@@ -105,7 +105,7 @@ func TestRunner(t *testing.T) {
 func TestServerPath(t *testing.T) {
 	t.Parallel()
 
-	if got, want := (Installer{}).ServerPath("/srv/files"), filepath.Join("/srv/files", Script); got != want {
+	if got, want := (Installer{}).ServerPath(instance.Instance{InstallDir: "/srv/files"}), filepath.Join("/srv/files", Script); got != want {
 		t.Errorf("ServerPath() = %q, want %q", got, want)
 	}
 	if got := (Installer{}).AppID(); got != AppID {

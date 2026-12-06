@@ -134,12 +134,61 @@ func TestModsPackSkipsUnknownOnNo(t *testing.T) {
 	writeTestJar(t, folder, "mystery.jar", `{"id": "mystery", "name": "Mystery", "version": "1.0"}`)
 	out := t.TempDir()
 
+	// Every mod stays out, so the folder alone cannot say which loader it is
+	// for; the publisher names it, and the pack still says so.
 	if _, err := runArgsIn(t, "n\n", "mods", "pack", folder,
-		"--offline", "--mc-version", "26.3", "--format", "zip", "--include", "server",
+		"--offline", "--mc-version", "26.3", "--mc-publisher", "fabric", "--format", "zip", "--include", "server",
 		"--out", out, "--name", "amigos"); err != nil {
 		t.Fatalf("mods pack error = %v", err)
 	}
 	if packEntry(t, filepath.Join(out, "amigos.zip"), "mods/mystery.jar") {
 		t.Error("the answer no still included the mod")
+	}
+}
+
+// writeTomlTestJar writes a jar whose manifest is a Forge mods.toml.
+func writeTomlTestJar(t *testing.T, dir, name, manifest string) {
+	t.Helper()
+
+	file, err := os.Create(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+
+	writer := zip.NewWriter(file)
+	entry, err := writer.Create("META-INF/mods.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := entry.Write([]byte(manifest)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// covers an offline scan naming the mods whose manifest declares no side
+func TestModsScanOfflineNotesMissingSides(t *testing.T) {
+	t.Setenv("GAMEHOST_HOME", t.TempDir())
+	folder := t.TempDir()
+	writeTomlTestJar(t, folder, "jei.jar", `modLoader="javafml"
+loaderVersion="[51,)"
+[[mods]]
+modId="jei"
+version="1.0.0"
+[[dependencies.jei]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[26.3]"
+`)
+
+	stdout, err := runArgs(t, "mods", "scan", folder, "--offline", "--mc-version", "26.3", "--mc-publisher", "forge")
+	if err != nil {
+		t.Fatalf("mods scan error = %v\n%s", err, stdout)
+	}
+	if !strings.Contains(stdout, "declare no side") {
+		t.Errorf("the scan did not warn about the missing side:\n%s", stdout)
 	}
 }
