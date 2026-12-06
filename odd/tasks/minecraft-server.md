@@ -92,12 +92,13 @@ Delivery: work-unit commits on the existing branch; PR #18 already open.
 | T12 | Lobby Console screen | S15 | inline | done | 28267a9 |
 | T13 | Apply client-overrides except its mods | S16 | inline | done | 8ae5773 |
 | T14 | Rewrite player UUIDs when online-mode changes | S17 | inline | done | 8ae5773 |
-| T15 | Offline whitelist add while running | S18 | inline | pending | |
-| T16 | Scheduled backups skip rebuildables, docs fixed | S19 | inline | pending | |
-| T17 | Confirm destructive console commands in the lobby | S20 | inline | pending | |
+| T15 | Offline whitelist add while running | S18 | inline | done | 6236db0 |
+| T16 | Scheduled backups skip rebuildables, docs fixed | S19 | inline | done | 6236db0 |
+| T17 | Confirm destructive console commands in the lobby | S20 | inline | done | 6236db0 |
 
 ## Log
 
+- L20. The offline whitelist and console-confirmation fixes landed in 6236db0.
 - L17. T15 done after a real offline client test: a Fabric server with `online-mode=false` and
   whitelist on added Steve through the console, which stored the Mojang UUID
   (`8667ba71-...`) and kicked an offline bot with `multiplayer.disconnect.not_whitelisted`. The
