@@ -82,11 +82,12 @@ Delivery: work-unit commits on the existing branch; PR #18 already open.
 | T10 | Minecraft console driver and the `cmd` command | S13 | inline | done | 28267a9 |
 | T11 | Whitelist and ops through the console while running | S14 | inline | done | 28267a9 |
 | T12 | Lobby Console screen | S15 | inline | done | 28267a9 |
-| T13 | Apply client-overrides except its mods | S16 | inline | pending | |
-| T14 | Rewrite player UUIDs when online-mode changes | S17 | inline | pending | |
+| T13 | Apply client-overrides except its mods | S16 | inline | done | 8ae5773 |
+| T14 | Rewrite player UUIDs when online-mode changes | S17 | inline | done | 8ae5773 |
 
 ## Log
 
+- L16. The two fixes landed in 8ae5773; the race suite is green.
 - L14. T13 done: the importer applies `overrides/`, then `client-overrides/` for configs and
   `server-overrides/` last. A live pack with all three trees landed `config/shared.toml`,
   `config/client.toml` and `config/server.toml`, and reported `skipped client-only mod sodium.jar`
