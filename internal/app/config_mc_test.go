@@ -126,22 +126,26 @@ func TestMinecraftArchiveSkipsLibraries(t *testing.T) {
 		}
 	}
 
-	res, err := archiveData(store.New(os.Getenv("GAMEHOST_HOME")), inst, "pre-update_")
-	if err != nil {
-		t.Fatalf("archiveData() error = %v", err)
-	}
-	out := t.TempDir()
-	if err := backup.Restore(res.Path, out); err != nil {
-		t.Fatalf("Restore() error = %v", err)
-	}
-	for _, want := range []string{"world/level.dat", "mods/jei.jar"} {
-		if _, err := os.Stat(filepath.Join(out, want)); err != nil {
-			t.Errorf("archive is missing %s: %v", want, err)
+	// The scheduled backup (empty prefix) and the pre-update safety archive
+	// both leave out what the installer rebuilds.
+	for _, prefix := range []string{"", "pre-update_"} {
+		res, err := archiveData(store.New(os.Getenv("GAMEHOST_HOME")), inst, prefix)
+		if err != nil {
+			t.Fatalf("archiveData(%q) error = %v", prefix, err)
 		}
-	}
-	for _, gone := range []string{"libraries/a.jar", ".fabric/cache.bin"} {
-		if _, err := os.Stat(filepath.Join(out, gone)); !os.IsNotExist(err) {
-			t.Errorf("%s travelled in the safety archive: %v", gone, err)
+		out := t.TempDir()
+		if err := backup.Restore(res.Path, out); err != nil {
+			t.Fatalf("Restore() error = %v", err)
+		}
+		for _, want := range []string{"world/level.dat", "mods/jei.jar"} {
+			if _, err := os.Stat(filepath.Join(out, want)); err != nil {
+				t.Errorf("archive %q is missing %s: %v", prefix, want, err)
+			}
+		}
+		for _, gone := range []string{"libraries/a.jar", ".fabric/cache.bin"} {
+			if _, err := os.Stat(filepath.Join(out, gone)); !os.IsNotExist(err) {
+				t.Errorf("%s travelled in the %q archive: %v", gone, prefix, err)
+			}
 		}
 	}
 }

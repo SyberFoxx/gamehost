@@ -383,10 +383,14 @@ version scheme changed since the driver was first planned:
 - Minecraft reads commands from its standard input, so the driver implements `game.Console` with
   `<datadir>/gamehost.control` and `stop` as the clean shutdown. Every stop therefore asks the
   server to save and stop through its console before any signal, and `gamehost cmd <name> <line>`
-  writes one command to that fifo. `whitelist` and `ops` use the console when the server is running
-  (`whitelist add|remove|on|off`, `op`, `deop`) and edit the files when it is stopped; `--level`
-  requires the stopped path because the console `op` is level 4. The lobby `Console` screen tails
-  the log and sends the typed command, with history.
+  writes one command to that fifo. `whitelist remove|on|off` and `ops remove` use the console when
+  the server is running. `whitelist add` on an offline server writes the offline UUID to the file
+  and sends `whitelist reload`, because the console add stores the Mojang profile even with
+  `online-mode=false` and would kick the offline player; on a premium server it uses the console.
+  `ops add` on an offline server requires the stopped path for the same reason, along with
+  `--level`, because the console `op` is level 4. The lobby `Console` screen tails the log and
+  sends the typed command, with history, and asks for confirmation before `stop`, `ban`, `kick`,
+  `op`, `deop`, `save-off` and `whitelist off|remove`.
 - `whitelist` and `ops` write `data/whitelist.json` and `data/ops.json` while the server is
   stopped. A player is stored with the UUID the running mode uses: the Mojang profile UUID when
   `online-mode` is true, or the offline UUID (`OfflinePlayer:<name>`, MD5 with the version bits) when
@@ -397,8 +401,8 @@ version scheme changed since the driver was first planned:
   aborts the change with both files untouched. The lobby `Players` screen lists both, adds with
   `w`/`o`, removes with `d` and toggles with `t`.
 - The pre-update safety archive leaves out `libraries/` and the Fabric `.fabric/` cache, which the
-  installer rebuilds; manual backups and scheduled backups still carry the whole data directory,
-  and a restored safety archive still boots.
+  installer rebuilds. The scheduled backup uses the same rule; a manual `backup` still carries the
+  whole data directory. A restored safety archive still boots.
 - A pack can be written as `--format both`: the `.zip` and the `.mrpack` are produced in one run,
   the second one only after the first succeeded, and both paths are reported. The lobby offers the
   same choice. `mods import <server> <pack.mrpack>` reads `modrinth.index.json`, refuses a pack

@@ -1389,3 +1389,40 @@ func TestConsoleSendsCommand(t *testing.T) {
 		}
 	}
 }
+
+// covers the confirmation a destructive console command asks for
+func TestConsoleConfirmsDangerousCommand(t *testing.T) {
+	t.Parallel()
+
+	sent := ""
+	backend := ConsoleBackend{
+		Send: func(_ string, command string) (string, error) {
+			sent = command
+			return "sent: " + command, nil
+		},
+	}
+	logs := LogBackend{Follow: func(context.Context, string, int) <-chan Event {
+		return closedStream(Event{Done: true})
+	}}
+	c := newConsole(context.Background(), backend, logs, Item{Name: "mc"}).(*console)
+	c.input.SetValue("ban Steve")
+
+	_, cmd := c.Update(press("enter"))
+	confirm, ok := cmd().(confirmMsg)
+	if !ok {
+		t.Fatalf("a ban did not ask for confirmation: %T", cmd())
+	}
+	if sent != "" {
+		t.Fatalf("the ban was sent before the confirmation")
+	}
+
+	msg := confirm.yes()
+	_, cmd = c.Update(msg)
+	result, ok := cmd().(consoleSentMsg)
+	if !ok || result.err != nil {
+		t.Fatalf("confirmed send produced %+v", result)
+	}
+	if sent != "ban Steve" {
+		t.Errorf("sent = %q", sent)
+	}
+}
