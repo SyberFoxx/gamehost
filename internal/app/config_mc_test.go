@@ -145,3 +145,40 @@ func TestMinecraftArchiveSkipsLibraries(t *testing.T) {
 		}
 	}
 }
+
+// covers config rewriting the player files when the account mode changes
+func TestConfigOnlineModeRewritesPlayers(t *testing.T) {
+	t.Setenv("GAMEHOST_HOME", t.TempDir())
+	inst := minecraftModsInstance(t)
+
+	for name, body := range map[string]string{
+		"whitelist.json": `[{"uuid":"00000000-0000-0000-0000-000000000000","name":"Steve"}]`,
+		"ops.json":       `[{"uuid":"11111111-1111-1111-1111-111111111111","name":"Alex","level":4,"bypassesPlayerLimit":false}]`,
+	} {
+		if err := os.WriteFile(filepath.Join(inst.DataDir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	out, err := runArgs(t, "config", "mc", "--online-mode=false")
+	if err != nil {
+		t.Fatalf("config: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "player UUIDs updated") {
+		t.Errorf("config output:\n%s", out)
+	}
+	whitelist, err := os.ReadFile(filepath.Join(inst.DataDir, "whitelist.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(whitelist), "5627dd98-e6be-3c21-b8a8-e92344183641") {
+		t.Errorf("whitelist = %s", whitelist)
+	}
+	ops, err := os.ReadFile(filepath.Join(inst.DataDir, "ops.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(ops), "36532b5e-c442-3dbb-a24c-c7e55d0f979a") || !strings.Contains(string(ops), `"level": 4`) {
+		t.Errorf("ops = %s", ops)
+	}
+}

@@ -55,6 +55,13 @@ Delivery: work-unit commits on the existing branch; PR #18 already open.
 - **S14.** `whitelist add|remove|on|off` and `ops add|remove` use the console while the server is
   running, so the change applies without a restart; with the server stopped they keep editing the
   files. `ops add --level` requires the stopped path because the console op is level 4.
+- **S16.** `client-overrides/` is applied for its configs, but its `mods/` jars are skipped and
+  reported as client-only; `server-overrides/` is applied last. The shared `overrides/` remains the
+  base, and the path guard covers all three trees.
+- **S17.** Changing `online-mode` with `config` (or the lobby settings) rewrites every stored
+  whitelist and ops UUID for the new mode before the instance is saved. The online path asks
+  Mojang; the offline path derives the UUID locally. A failed lookup aborts the change and leaves
+  both the files and the mode untouched.
 - **S15.** The lobby gains a `Console` screen that tails the running log, sends the typed command,
   keeps a history and shows the answer in the same stream; it is the same `cmd` path and never
   shells out.
@@ -75,9 +82,19 @@ Delivery: work-unit commits on the existing branch; PR #18 already open.
 | T10 | Minecraft console driver and the `cmd` command | S13 | inline | done | 28267a9 |
 | T11 | Whitelist and ops through the console while running | S14 | inline | done | 28267a9 |
 | T12 | Lobby Console screen | S15 | inline | done | 28267a9 |
+| T13 | Apply client-overrides except its mods | S16 | inline | pending | |
+| T14 | Rewrite player UUIDs when online-mode changes | S17 | inline | pending | |
 
 ## Log
 
+- L14. T13 done: the importer applies `overrides/`, then `client-overrides/` for configs and
+  `server-overrides/` last. A live pack with all three trees landed `config/shared.toml`,
+  `config/client.toml` and `config/server.toml`, and reported `skipped client-only mod sodium.jar`
+  instead of installing it.
+- L15. T14 done: `config mode --online-mode=true` rewrote Notch and jeb_ from their offline UUIDs
+  (`b50ad385-…`, `a762f560-…`) to the Mojang ones (`069a79f4-…`, `853c80ef-…`), and switching back
+  restored the offline pair. The rewrite runs before the instance is saved; a failed lookup leaves
+  the old mode and files intact.
 - L13. The console batch landed in 28267a9; the race suite is green and the branch is pushed.
 - L10. T10 done and run live: the Fabric instance started with the control fifo, `gamehost cmd con
   save-all` printed `sent to con: save-all` and the server log answered `Saving the game`; `stop`

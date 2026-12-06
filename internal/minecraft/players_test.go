@@ -131,3 +131,34 @@ func TestPlayersEmptyFile(t *testing.T) {
 		t.Fatal("unreachable")
 	}
 }
+
+// covers recalculating both files for another account mode
+func TestRewritePlayerUUIDs(t *testing.T) {
+	t.Parallel()
+
+	inst := playerInstance(t)
+	if err := os.WriteFile(filepath.Join(inst.DataDir, WhitelistFile), []byte(`[{"uuid":"00000000-0000-0000-0000-000000000000","name":"Steve"}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(inst.DataDir, OpsFile), []byte(`[{"uuid":"11111111-1111-1111-1111-111111111111","name":"Alex","level":4,"bypassesPlayerLimit":false}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := (Runner{}).RewritePlayerUUIDs(context.Background(), inst, false); err != nil {
+		t.Fatalf("RewritePlayerUUIDs() error = %v", err)
+	}
+	whitelist, err := readWhitelist(filepath.Join(inst.DataDir, WhitelistFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(whitelist) != 1 || whitelist[0].UUID != "5627dd98-e6be-3c21-b8a8-e92344183641" {
+		t.Errorf("whitelist = %+v", whitelist)
+	}
+	ops, err := readOps(filepath.Join(inst.DataDir, OpsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ops) != 1 || ops[0].UUID != "36532b5e-c442-3dbb-a24c-c7e55d0f979a" || ops[0].Level != 4 {
+		t.Errorf("ops = %+v", ops)
+	}
+}

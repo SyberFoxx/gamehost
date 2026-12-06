@@ -169,6 +169,11 @@ type PackImporter interface {
 	ImportPack(ctx context.Context, inst instance.Instance, path string) (PackImport, error)
 }
 
+// PlayerUUIDRewriter recalculates the stored UUIDs after a mode change.
+type PlayerUUIDRewriter interface {
+	RewritePlayerUUIDs(ctx context.Context, inst instance.Instance, online bool) error
+}
+
 // PlayerStore reads and writes the whitelist and ops lists of a server.
 type PlayerStore interface {
 	Players(inst instance.Instance) (Players, error)

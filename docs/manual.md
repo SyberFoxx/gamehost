@@ -278,8 +278,10 @@ gamehost mods import mi-mundo ./pack.mrpack
 
 El import exige que la versión de Minecraft y el build del loader coincidan con el servidor. Verifica
 cada jar contra su sha512, saltea los que ya están con el mismo hash y los que son solo de cliente,
-y extrae `overrides/` (configs y jars locales) en la carpeta de datos. Un archivo que falla se
-informa y el resto sigue; el servidor tiene que estar parado.
+y extrae `overrides/` (configs y jars locales) en la carpeta de datos. También aplica
+`client-overrides/` para sus configs, pero saltea sus `mods/` (son de cliente) y lo informa;
+`server-overrides/` gana al final. Un archivo que falla se informa y el resto sigue; el servidor
+tiene que estar parado.
 
 ### Ajustes del servidor
 
@@ -306,10 +308,11 @@ gamehost whitelist mi-mundo list
 gamehost whitelist mi-mundo remove Steve
 ```
 
-El servidor tiene que estar parado. El UUID que se guarda depende de `online-mode`: el de Mojang si
-es premium, o el offline derivado del nombre si no lo es. Si cambiás `online-mode`, volvé a agregar
-a los jugadores. En el TUI, `Players` lista las dos listas y permite agregar, borrar y prender o
-apagar la whitelist.
+El servidor tiene que estar parado para editar los archivos. El UUID que se guarda depende de
+`online-mode`: el de Mojang si es premium, o el offline derivado del nombre si no lo es. Al cambiar
+`online-mode` con `config`, `gamehost` recalcula todos los UUID guardados para el modo nuevo antes
+de guardar; si Mojang no conoce a un jugador, el cambio se aborta y los archivos quedan intactos.
+En el TUI, `Players` lista las dos listas y permite agregar, borrar y prender o apagar la whitelist.
 
 ### Consola
 

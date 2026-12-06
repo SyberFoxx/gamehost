@@ -167,10 +167,34 @@ func applySettings(s *store.Store, inst instance.Instance, opts instance.Options
 	if err != nil {
 		return instance.Instance{}, err
 	}
+	// The account mode decides the UUIDs the whitelist and ops files match. A
+	// failed lookup leaves both the mode and the files untouched.
+	if inst.Game == instance.GameMinecraft && inst.Minecraft != nil && updated.Minecraft != nil &&
+		inst.Minecraft.OnlineMode != updated.Minecraft.OnlineMode {
+		if err := rewritePlayerUUIDs(updated, updated.Minecraft.OnlineMode); err != nil {
+			return instance.Instance{}, err
+		}
+	}
 	if err := s.Save(updated); err != nil {
 		return instance.Instance{}, err
 	}
 	return updated, nil
+}
+
+// rewritePlayerUUIDs recalculates the stored player UUIDs for a new mode.
+func rewritePlayerUUIDs(inst instance.Instance, online bool) error {
+	driver, err := games.Lookup(inst.Game)
+	if err != nil {
+		return err
+	}
+	rewriter, ok := driver.Runner.(game.PlayerUUIDRewriter)
+	if !ok {
+		return nil
+	}
+	if err := rewriter.RewritePlayerUUIDs(context.Background(), inst, online); err != nil {
+		return fmt.Errorf("update the player files for the new account mode: %w", err)
+	}
+	return nil
 }
 
 // flagGames maps an option to the games that consume it.
@@ -542,6 +566,10 @@ func runConfig(args []string, stdout, stderr io.Writer) error {
 	updated, err := applySettings(s, inst, opts)
 	if err != nil {
 		return err
+	}
+	if inst.Game == instance.GameMinecraft && set["online-mode"] && inst.Minecraft != nil &&
+		opts.MinecraftOnlineMode != inst.Minecraft.OnlineMode {
+		fmt.Fprintln(stdout, "player UUIDs updated for the new account mode")
 	}
 
 	if restart {

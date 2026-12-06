@@ -392,8 +392,10 @@ version scheme changed since the driver was first planned:
   `online-mode` is true, or the offline UUID (`OfflinePlayer:<name>`, MD5 with the version bits) when
   it is false. Ops default to level 4 and keep `bypassesPlayerLimit` false; the whitelist switch is
   `white-list` in the instance properties, with `enforce-whitelist` following it. Changing
-  `online-mode` changes the UUIDs, so the players must be added again. The lobby `Players` screen
-  lists both, adds with `w`/`o`, removes with `d` and toggles with `t`.
+  Changing `online-mode` rewrites every stored name for the new mode before the instance is saved:
+  the online path asks Mojang, the offline path derives the UUID locally, and a failed lookup
+  aborts the change with both files untouched. The lobby `Players` screen lists both, adds with
+  `w`/`o`, removes with `d` and toggles with `t`.
 - The pre-update safety archive leaves out `libraries/` and the Fabric `.fabric/` cache, which the
   installer rebuilds; manual backups and scheduled backups still carry the whole data directory,
   and a restored safety archive still boots.
@@ -403,8 +405,10 @@ version scheme changed since the driver was first planned:
   whose Minecraft version or loader build differs from the instance, verifies each `mods/` entry
   against its sha512 and skips a file already present with the same hash, a client-only file, or a
   path that is not a mod. `overrides/` is extracted into the data directory with the same
-  path-escape guard as the backup restore; `client-overrides/` is ignored. A failed file is
-  reported and does not stop the rest.
+  path-escape guard as the backup restore. `client-overrides/` is applied on top of the shared
+  overrides for its configs, but its `mods/` jars are skipped and reported: a client-only jar on a
+  server is the same mistake as installing Sodium with `mods add`. `server-overrides/` wins last.
+  A failed file is reported and does not stop the rest.
 - The lobby wizard carries the same rows. The version row is loaded from the catalog while the form
   is open, so the game or the build can be changed and the list follows; a spinner runs while it
   reads, and a catalog failure is drawn in the row instead of leaving an empty choice.
