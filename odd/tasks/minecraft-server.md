@@ -48,6 +48,16 @@ Delivery: work-unit commits on the existing branch; PR #18 already open.
 - **S12.** `docs/design.md` records the properties contract, the player files, the archive
   exclusion, the pack import and the two-format output; `docs/manual.md` documents the new
   commands in its Minecraft section.
+- **S13.** Minecraft implements the console contract: the launch reads
+  `<datadir>/gamehost.control`, `stop` is sent through it before any signal, and
+  `gamehost cmd <server> <line>` writes one command to a running server. A stopped server refuses
+  the command instead of creating an orphan fifo.
+- **S14.** `whitelist add|remove|on|off` and `ops add|remove` use the console while the server is
+  running, so the change applies without a restart; with the server stopped they keep editing the
+  files. `ops add --level` requires the stopped path because the console op is level 4.
+- **S15.** The lobby gains a `Console` screen that tails the running log, sends the typed command,
+  keeps a history and shows the answer in the same stream; it is the same `cmd` path and never
+  shells out.
 
 ## Tasks
 
@@ -62,9 +72,22 @@ Delivery: work-unit commits on the existing branch; PR #18 already open.
 | T7 | Pack in both formats | S9 | inline | done | 46a5591 |
 | T8 | `.mrpack` import | S10, S11 | inline | done | 46a5591 |
 | T9 | Docs | S12 | inline | done | 46a5591 |
+| T10 | Minecraft console driver and the `cmd` command | S13 | inline | done | 28267a9 |
+| T11 | Whitelist and ops through the console while running | S14 | inline | done | 28267a9 |
+| T12 | Lobby Console screen | S15 | inline | done | 28267a9 |
 
 ## Log
 
+- L13. The console batch landed in 28267a9; the race suite is green and the branch is pushed.
+- L10. T10 done and run live: the Fabric instance started with the control fifo, `gamehost cmd con
+  save-all` printed `sent to con: save-all` and the server log answered `Saving the game`; `stop`
+  printed `asked con to save and quit through its console` and the instance reached `stopped`.
+- L11. T11 done: with the server running, `whitelist con on` and `whitelist con add Steve` sent
+  `whitelist on` and `whitelist add Steve`; the log answered `Whitelist is now turned on` and
+  `Added Steve to the whitelist`. The stopped path still writes the offline UUID, and the console
+  path leaves the UUID to the server. `--level` is refused while running.
+- L12. T12 done: the lobby Console screen follows the log and sends the typed line through the same
+  `cmd` path, with history and the answer in the stream.
 - L9. The whole batch landed in 46a5591; the race suite is green and the native assessment is recorded below.
 - L3. T1 and T2 done and run live: `config srv --max-players 7 --online-mode=false --property
   motd=Servidor de amigos --property view-distance=8` printed the new rows, and the next start wrote

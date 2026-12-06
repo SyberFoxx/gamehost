@@ -380,6 +380,13 @@ version scheme changed since the driver was first planned:
   them. The lobby settings form exposes max players, premium, port, memory, MOTD, difficulty, view
   distance and simulation distance through the same parser; the generic `--property` is
   command-only.
+- Minecraft reads commands from its standard input, so the driver implements `game.Console` with
+  `<datadir>/gamehost.control` and `stop` as the clean shutdown. Every stop therefore asks the
+  server to save and stop through its console before any signal, and `gamehost cmd <name> <line>`
+  writes one command to that fifo. `whitelist` and `ops` use the console when the server is running
+  (`whitelist add|remove|on|off`, `op`, `deop`) and edit the files when it is stopped; `--level`
+  requires the stopped path because the console `op` is level 4. The lobby `Console` screen tails
+  the log and sends the typed command, with history.
 - `whitelist` and `ops` write `data/whitelist.json` and `data/ops.json` while the server is
   stopped. A player is stored with the UUID the running mode uses: the Mojang profile UUID when
   `online-mode` is true, or the offline UUID (`OfflinePlayer:<name>`, MD5 with the version bits) when

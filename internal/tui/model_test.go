@@ -229,6 +229,12 @@ func (f *fake) backend() Backend {
 				return "imported", f.err
 			},
 		},
+		Console: ConsoleBackend{
+			Send: func(name, command string) (string, error) {
+				f.record("console " + name + " " + command)
+				return "sent", f.err
+			},
+		},
 		Players: PlayerBackend{
 			List: func(name string) (Players, error) {
 				f.record("players " + name)
@@ -1345,5 +1351,41 @@ func TestModsFolderImportForm(t *testing.T) {
 	}
 	if form, ok := push.screen.(*form); !ok || len(form.fields) != 1 {
 		t.Errorf("the import form is not the pack path form")
+	}
+}
+
+// covers typing and sending a console command
+func TestConsoleSendsCommand(t *testing.T) {
+	t.Parallel()
+
+	var sent string
+	backend := ConsoleBackend{
+		Send: func(_ string, command string) (string, error) {
+			sent = command
+			return "sent: " + command, nil
+		},
+	}
+	logs := LogBackend{Follow: func(context.Context, string, int) <-chan Event {
+		return closedStream(Event{Line: "Done (1.9s)!", Done: true})
+	}}
+
+	c := newConsole(context.Background(), backend, logs, Item{Name: "mc"}).(*console)
+	c.input.SetValue("whitelist add Steve")
+
+	_, cmd := c.Update(press("enter"))
+	msg, ok := cmd().(consoleSentMsg)
+	if !ok {
+		t.Fatalf("enter produced %T", msg)
+	}
+	if sent != "whitelist add Steve" {
+		t.Errorf("sent = %q", sent)
+	}
+	c.Update(msg)
+
+	view := c.View(120, 40)
+	for _, want := range []string{"Console · mc", "sent: whitelist add Steve"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("console view is missing %q:\n%s", want, view)
+		}
 	}
 }

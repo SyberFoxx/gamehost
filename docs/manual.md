@@ -311,6 +311,23 @@ es premium, o el offline derivado del nombre si no lo es. Si cambiás `online-mo
 a los jugadores. En el TUI, `Players` lista las dos listas y permite agregar, borrar y prender o
 apagar la whitelist.
 
+### Consola
+
+Con el servidor corriendo:
+
+```bash
+gamehost cmd mi-mundo save-all
+gamehost cmd mi-mundo "whitelist add Steve"
+gamehost cmd mi-mundo "op Alex"
+```
+
+`cmd` manda una línea a la consola real del servidor y la respuesta aparece en `gamehost logs -f`.
+`playit` y los comandos de administración funcionan igual que en la consola del juego. `whitelist` y
+`ops` detectan si el servidor está corriendo y usan la consola en vez de editar los archivos; con el
+servidor parado editan `whitelist.json` y `ops.json` con el UUID del modo. `--level` solo se puede
+usar con el servidor parado, porque el `op` de la consola siempre es nivel 4. En el TUI, `Console`
+muestra el log en vivo y un campo para escribir el comando, con historial.
+
 El backup previo a `update` ya no copia `libraries/` ni el caché `.fabric/`: son cientos de megas
 que el instalador puede volver a bajar. Los backups manuales y los programados siguen copiando todo.
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/syberfoxx/gamehost/internal/game"
@@ -57,13 +58,24 @@ func runWhitelist(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		if len(args) != 3 {
 			return fmt.Errorf("whitelist %s needs a player name: %w", verb, ErrUsage)
 		}
+		player, err := commandPlayer(args[2])
+		if err != nil {
+			return err
+		}
+		if runningNow(s, inst) {
+			line := "whitelist " + verb + " " + player
+			if err := sendConsole(inst, line); err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "sent %q to %s\n", line, inst.Name)
+			return nil
+		}
 		release, err := requireStopped(s, inst, "whitelist "+verb)
 		if err != nil {
 			return err
 		}
 		defer release()
 
-		player := args[2]
 		if verb == "add" {
 			added, err := players.AddPlayer(ctx, inst, minecraft.ListWhitelist, player, 0)
 			if err != nil {
@@ -84,6 +96,14 @@ func runWhitelist(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	case "on", "off":
 		if len(args) != 2 {
 			return fmt.Errorf("whitelist %s takes only the instance name: %w", verb, ErrUsage)
+		}
+		if runningNow(s, inst) {
+			line := "whitelist " + verb
+			if err := sendConsole(inst, line); err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "sent %q to %s\n", line, inst.Name)
+			return nil
 		}
 		release, err := requireStopped(s, inst, "whitelist "+verb)
 		if err != nil {
@@ -140,6 +160,21 @@ func runOps(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		if fs.NArg() != 3 {
 			return fmt.Errorf("ops add needs a player name: %w", ErrUsage)
 		}
+		player, err := commandPlayer(fs.Arg(2))
+		if err != nil {
+			return err
+		}
+		if runningNow(s, inst) {
+			if *level != minecraft.DefaultOpLevel {
+				return fmt.Errorf("--level only applies with the server stopped; the console op is level %d: %w", minecraft.DefaultOpLevel, ErrUsage)
+			}
+			line := "op " + player
+			if err := sendConsole(inst, line); err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "sent %q to %s\n", line, inst.Name)
+			return nil
+		}
 		release, err := requireStopped(s, inst, "ops add")
 		if err != nil {
 			return err
@@ -155,6 +190,18 @@ func runOps(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	case "remove":
 		if fs.NArg() != 3 {
 			return fmt.Errorf("ops remove needs a player name: %w", ErrUsage)
+		}
+		player, err := commandPlayer(fs.Arg(2))
+		if err != nil {
+			return err
+		}
+		if runningNow(s, inst) {
+			line := "deop " + player
+			if err := sendConsole(inst, line); err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "sent %q to %s\n", line, inst.Name)
+			return nil
 		}
 		release, err := requireStopped(s, inst, "ops remove")
 		if err != nil {
@@ -174,6 +221,15 @@ func runOps(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	default:
 		return fmt.Errorf("unknown ops subcommand %q (want list, add or remove): %w", verb, ErrUsage)
 	}
+}
+
+// commandPlayer keeps a name safe for one console line.
+func commandPlayer(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.ContainsAny(name, " \t\r\n") {
+		return "", fmt.Errorf("player name %q cannot be empty or contain spaces: %w", name, ErrUsage)
+	}
+	return name, nil
 }
 
 // setWhitelist stores the switch the server reads at startup.
