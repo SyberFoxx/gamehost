@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/syberfoxx/gamehost/internal/tui"
 )
@@ -42,20 +41,10 @@ func lobbyPlayerAdd(name, list, player string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	release, err := requireStopped(s, inst, "players add")
-	if err != nil {
-		return "", err
-	}
-	defer release()
-
-	added, err := store.AddPlayer(context.Background(), inst, list, player, 0)
-	if err != nil {
-		return "", err
-	}
 	if list == "ops" {
-		return fmt.Sprintf("made %s an operator of %s at level %d", added.Name, inst.Name, added.Level), nil
+		return addOperator(context.Background(), s, inst, store, player, 0)
 	}
-	return fmt.Sprintf("added %s to the whitelist of %s", added.Name, inst.Name), nil
+	return addWhitelistPlayer(context.Background(), s, inst, store, player)
 }
 
 // lobbyPlayerRemove drops one player from a list.
@@ -68,20 +57,10 @@ func lobbyPlayerRemove(name, list, player string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	release, err := requireStopped(s, inst, "players remove")
-	if err != nil {
-		return "", err
+	if list == "ops" {
+		return removeOperator(s, inst, store, player)
 	}
-	defer release()
-
-	removed, err := store.RemovePlayer(inst, list, player)
-	if err != nil {
-		return "", err
-	}
-	if !removed {
-		return "", fmt.Errorf("%s is not in the %s of %s", player, strings.ToLower(list), inst.Name)
-	}
-	return fmt.Sprintf("removed %s from the %s of %s", player, strings.ToLower(list), inst.Name), nil
+	return removeWhitelistPlayer(s, inst, store, player)
 }
 
 // lobbyPlayerWhitelist turns the whitelist switch on or off.
@@ -89,6 +68,16 @@ func lobbyPlayerWhitelist(name string, enabled bool) (string, error) {
 	s, inst, err := loadInstance(name)
 	if err != nil {
 		return "", err
+	}
+	if runningNow(s, inst) {
+		line := "whitelist off"
+		if enabled {
+			line = "whitelist on"
+		}
+		if err := sendConsole(inst, line); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("sent %q to %s", line, inst.Name), nil
 	}
 	release, err := requireStopped(s, inst, "whitelist")
 	if err != nil {

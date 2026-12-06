@@ -62,6 +62,14 @@ Delivery: work-unit commits on the existing branch; PR #18 already open.
   whitelist and ops UUID for the new mode before the instance is saved. The online path asks
   Mojang; the offline path derives the UUID locally. A failed lookup aborts the change and leaves
   both the files and the mode untouched.
+- **S18.** A whitelist add against a running offline server writes the offline UUID to
+  `whitelist.json` and sends `whitelist reload`, because the console add stores the Mojang profile
+  even with `online-mode=false` and an offline client is kicked. An op add on that server requires
+  the stopped path for the same reason. The other player commands keep using the console.
+- **S19.** Scheduled and pre-update archives skip `libraries/` and `.fabric/` for Minecraft; a
+  manual backup still carries the whole data directory.
+- **S20.** The lobby Console asks for confirmation before `stop`, `ban`, `ban-ip`, `kick`, `deop`,
+  `op`, `save-off` and `whitelist off|remove`.
 - **S15.** The lobby gains a `Console` screen that tails the running log, sends the typed command,
   keeps a history and shows the answer in the same stream; it is the same `cmd` path and never
   shells out.
@@ -84,9 +92,24 @@ Delivery: work-unit commits on the existing branch; PR #18 already open.
 | T12 | Lobby Console screen | S15 | inline | done | 28267a9 |
 | T13 | Apply client-overrides except its mods | S16 | inline | done | 8ae5773 |
 | T14 | Rewrite player UUIDs when online-mode changes | S17 | inline | done | 8ae5773 |
+| T15 | Offline whitelist add while running | S18 | inline | done | 6236db0 |
+| T16 | Scheduled backups skip rebuildables, docs fixed | S19 | inline | done | 6236db0 |
+| T17 | Confirm destructive console commands in the lobby | S20 | inline | done | 6236db0 |
 
 ## Log
 
+- L20. The offline whitelist and console-confirmation fixes landed in 6236db0.
+- L17. T15 done after a real offline client test: a Fabric server with `online-mode=false` and
+  whitelist on added Steve through the console, which stored the Mojang UUID
+  (`8667ba71-...`) and kicked an offline bot with `multiplayer.disconnect.not_whitelisted`. The
+  stopped path stored the offline UUID (`5627dd98-...`) and the same bot joined. The running path
+  now writes the offline UUID itself and sends `whitelist reload`; the bot joined again. `ops add`
+  on that server is refused with the reason, because the console `op` has the same UUID problem.
+- L18. T16 done: the scheduled archive uses the same skip rule as the pre-update one (the code
+  already did; the docs claimed otherwise). The app test now checks both prefixes, and the manual
+  and design say a manual backup is still full.
+- L19. T17 done: the lobby Console asks for confirmation before the commands a typo could hurt,
+  and the test covers the `ban` path.
 - L16. The two fixes landed in 8ae5773; the race suite is green.
 - L14. T13 done: the importer applies `overrides/`, then `client-overrides/` for configs and
   `server-overrides/` last. A live pack with all three trees landed `config/shared.toml`,

@@ -14,6 +14,11 @@ type consoleSentMsg struct {
 	err  error
 }
 
+// consoleSendMsg carries a command the user confirmed as destructive.
+type consoleSendMsg struct {
+	command string
+}
+
 // console shows the live log and sends commands to a running server.
 type console struct {
 	parent  context.Context
@@ -101,6 +106,9 @@ func (c *console) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 		return c, nil
 
+	case consoleSendMsg:
+		return c, c.sendNow(msg.command)
+
 	case consoleSentMsg:
 		c.sending = false
 		if msg.err != nil {
@@ -143,23 +151,51 @@ func (c *console) key(msg tea.KeyPressMsg) tea.Cmd {
 	return cmd
 }
 
-// send writes the typed command and clears the field.
+// send writes the typed command, asking first when it changes the server in a
+// way a typo could hurt.
 func (c *console) send() tea.Cmd {
 	value := strings.TrimSpace(c.input.Value())
 	if value == "" || c.sending {
 		return nil
 	}
-	c.sending = true
+	c.input.Reset()
 	c.history = append(c.history, value)
 	c.historyPos = len(c.history)
-	c.input.Reset()
-	c.note = "sending…"
 
+	if dangerousCommand(value) {
+		return askConfirm(
+			"Send "+value+"?",
+			"This changes the running server immediately.",
+			func() tea.Msg { return consoleSendMsg{command: value} },
+		)
+	}
+	return c.sendNow(value)
+}
+
+// sendNow sends one command the user typed or confirmed.
+func (c *console) sendNow(value string) tea.Cmd {
+	c.sending = true
+	c.note = "sending…"
 	backend, name := c.backend, c.name
 	return func() tea.Msg {
 		text, err := backend.Send(name, value)
 		return consoleSentMsg{text: text, err: err}
 	}
+}
+
+// dangerousCommand reports the commands a typo should not run unattended.
+func dangerousCommand(line string) bool {
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return false
+	}
+	switch fields[0] {
+	case "stop", "ban", "ban-ip", "kick", "deop", "op", "save-off":
+		return true
+	case "whitelist":
+		return len(fields) > 1 && (fields[1] == "off" || fields[1] == "remove")
+	}
+	return false
 }
 
 // historyBack walks the commands already sent.

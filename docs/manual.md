@@ -326,13 +326,17 @@ gamehost cmd mi-mundo "op Alex"
 
 `cmd` manda una línea a la consola real del servidor y la respuesta aparece en `gamehost logs -f`.
 `playit` y los comandos de administración funcionan igual que en la consola del juego. `whitelist` y
-`ops` detectan si el servidor está corriendo y usan la consola en vez de editar los archivos; con el
-servidor parado editan `whitelist.json` y `ops.json` con el UUID del modo. `--level` solo se puede
-usar con el servidor parado, porque el `op` de la consola siempre es nivel 4. En el TUI, `Console`
-muestra el log en vivo y un campo para escribir el comando, con historial.
+`ops` detectan si el servidor está corriendo: `whitelist remove`/`on`/`off` y `ops remove` usan la
+consola; `whitelist add` con `online-mode=false` escribe el UUID offline en el archivo y manda
+`whitelist reload` (la consola guardaría el UUID de Mojang y el jugador offline sería rechazado);
+`ops add` con `online-mode=false` pide el servidor parado por la misma razón. Con el servidor parado
+todo edita `whitelist.json` y `ops.json` con el UUID del modo. `--level` solo se puede usar parado,
+porque el `op` de la consola siempre es nivel 4. En el TUI, `Console` muestra el log en vivo y un
+campo para escribir el comando, con historial, y pide confirmación para comandos destructivos.
 
-El backup previo a `update` ya no copia `libraries/` ni el caché `.fabric/`: son cientos de megas
-que el instalador puede volver a bajar. Los backups manuales y los programados siguen copiando todo.
+El backup previo a `update` y los backups programados ya no copian `libraries/` ni el caché
+`.fabric/`: son cientos de megas que el instalador puede volver a bajar. El backup manual
+(`gamehost backup`) sigue copiando todo el directorio de datos.
 
 ## 5. Qué es un shard y por qué existe
 

@@ -58,40 +58,16 @@ func runWhitelist(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		if len(args) != 3 {
 			return fmt.Errorf("whitelist %s needs a player name: %w", verb, ErrUsage)
 		}
-		player, err := commandPlayer(args[2])
-		if err != nil {
-			return err
-		}
-		if runningNow(s, inst) {
-			line := "whitelist " + verb + " " + player
-			if err := sendConsole(inst, line); err != nil {
-				return err
-			}
-			fmt.Fprintf(stdout, "sent %q to %s\n", line, inst.Name)
-			return nil
-		}
-		release, err := requireStopped(s, inst, "whitelist "+verb)
-		if err != nil {
-			return err
-		}
-		defer release()
-
+		var text string
 		if verb == "add" {
-			added, err := players.AddPlayer(ctx, inst, minecraft.ListWhitelist, player, 0)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(stdout, "added %s to the whitelist of %s (%s)\n", added.Name, inst.Name, added.UUID)
-			return nil
+			text, err = addWhitelistPlayer(ctx, s, inst, players, args[2])
+		} else {
+			text, err = removeWhitelistPlayer(s, inst, players, args[2])
 		}
-		removed, err := players.RemovePlayer(inst, minecraft.ListWhitelist, player)
 		if err != nil {
 			return err
 		}
-		if !removed {
-			return fmt.Errorf("%s is not in the whitelist of %s", player, inst.Name)
-		}
-		fmt.Fprintf(stdout, "removed %s from the whitelist of %s\n", player, inst.Name)
+		fmt.Fprintln(stdout, text)
 		return nil
 	case "on", "off":
 		if len(args) != 2 {
@@ -160,63 +136,21 @@ func runOps(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		if fs.NArg() != 3 {
 			return fmt.Errorf("ops add needs a player name: %w", ErrUsage)
 		}
-		player, err := commandPlayer(fs.Arg(2))
+		text, err := addOperator(ctx, s, inst, players, fs.Arg(2), *level)
 		if err != nil {
 			return err
 		}
-		if runningNow(s, inst) {
-			if *level != minecraft.DefaultOpLevel {
-				return fmt.Errorf("--level only applies with the server stopped; the console op is level %d: %w", minecraft.DefaultOpLevel, ErrUsage)
-			}
-			line := "op " + player
-			if err := sendConsole(inst, line); err != nil {
-				return err
-			}
-			fmt.Fprintf(stdout, "sent %q to %s\n", line, inst.Name)
-			return nil
-		}
-		release, err := requireStopped(s, inst, "ops add")
-		if err != nil {
-			return err
-		}
-		defer release()
-
-		added, err := players.AddPlayer(ctx, inst, minecraft.ListOps, fs.Arg(2), *level)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(stdout, "made %s an operator of %s at level %d (%s)\n", added.Name, inst.Name, added.Level, added.UUID)
+		fmt.Fprintln(stdout, text)
 		return nil
 	case "remove":
 		if fs.NArg() != 3 {
 			return fmt.Errorf("ops remove needs a player name: %w", ErrUsage)
 		}
-		player, err := commandPlayer(fs.Arg(2))
+		text, err := removeOperator(s, inst, players, fs.Arg(2))
 		if err != nil {
 			return err
 		}
-		if runningNow(s, inst) {
-			line := "deop " + player
-			if err := sendConsole(inst, line); err != nil {
-				return err
-			}
-			fmt.Fprintf(stdout, "sent %q to %s\n", line, inst.Name)
-			return nil
-		}
-		release, err := requireStopped(s, inst, "ops remove")
-		if err != nil {
-			return err
-		}
-		defer release()
-
-		removed, err := players.RemovePlayer(inst, minecraft.ListOps, fs.Arg(2))
-		if err != nil {
-			return err
-		}
-		if !removed {
-			return fmt.Errorf("%s is not an operator of %s", fs.Arg(2), inst.Name)
-		}
-		fmt.Fprintf(stdout, "removed %s from the operators of %s\n", fs.Arg(2), inst.Name)
+		fmt.Fprintln(stdout, text)
 		return nil
 	default:
 		return fmt.Errorf("unknown ops subcommand %q (want list, add or remove): %w", verb, ErrUsage)
@@ -230,6 +164,133 @@ func commandPlayer(name string) (string, error) {
 		return "", fmt.Errorf("player name %q cannot be empty or contain spaces: %w", name, ErrUsage)
 	}
 	return name, nil
+}
+
+// addWhitelistPlayer adds one name, using the console for the modes where the
+// server resolves the right UUID. An offline server stores the offline UUID in
+// the file and reloads it: the console add resolves the Mojang profile even
+// with online-mode=false, and an offline client would be kicked.
+func addWhitelistPlayer(ctx context.Context, s *store.Store, inst instance.Instance, players game.PlayerStore, name string) (string, error) {
+	name, err := commandPlayer(name)
+	if err != nil {
+		return "", err
+	}
+	if runningNow(s, inst) {
+		if inst.Minecraft != nil && !inst.Minecraft.OnlineMode {
+			added, err := players.AddPlayer(ctx, inst, minecraft.ListWhitelist, name, 0)
+			if err != nil {
+				return "", err
+			}
+			if err := sendConsole(inst, "whitelist reload"); err != nil {
+				return "", fmt.Errorf("the offline UUID was stored but the server did not reload it: %w", err)
+			}
+			return fmt.Sprintf("added %s to the whitelist of %s with its offline UUID (%s) and reloaded it", added.Name, inst.Name, added.UUID), nil
+		}
+		line := "whitelist add " + name
+		if err := sendConsole(inst, line); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("sent %q to %s", line, inst.Name), nil
+	}
+
+	release, err := requireStopped(s, inst, "whitelist add")
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	added, err := players.AddPlayer(ctx, inst, minecraft.ListWhitelist, name, 0)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("added %s to the whitelist of %s (%s)", added.Name, inst.Name, added.UUID), nil
+}
+
+// removeWhitelistPlayer removes one name through the console or the file.
+func removeWhitelistPlayer(s *store.Store, inst instance.Instance, players game.PlayerStore, name string) (string, error) {
+	name, err := commandPlayer(name)
+	if err != nil {
+		return "", err
+	}
+	if runningNow(s, inst) {
+		line := "whitelist remove " + name
+		if err := sendConsole(inst, line); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("sent %q to %s", line, inst.Name), nil
+	}
+	release, err := requireStopped(s, inst, "whitelist remove")
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	removed, err := players.RemovePlayer(inst, minecraft.ListWhitelist, name)
+	if err != nil {
+		return "", err
+	}
+	if !removed {
+		return "", fmt.Errorf("%s is not in the whitelist of %s", name, inst.Name)
+	}
+	return fmt.Sprintf("removed %s from the whitelist of %s", name, inst.Name), nil
+}
+
+// addOperator adds one operator. An offline server needs the stopped path: the
+// console op stores the Mojang UUID, and an offline player would not match it.
+func addOperator(ctx context.Context, s *store.Store, inst instance.Instance, players game.PlayerStore, name string, level int) (string, error) {
+	name, err := commandPlayer(name)
+	if err != nil {
+		return "", err
+	}
+	if runningNow(s, inst) {
+		if inst.Minecraft != nil && !inst.Minecraft.OnlineMode {
+			return "", fmt.Errorf("with online-mode=false, stop the server to add %s as an operator: the console stores the Mojang UUID and an offline player would not match it", name)
+		}
+		if level != 0 && level != minecraft.DefaultOpLevel {
+			return "", fmt.Errorf("--level only applies with the server stopped; the console op is level %d: %w", minecraft.DefaultOpLevel, ErrUsage)
+		}
+		line := "op " + name
+		if err := sendConsole(inst, line); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("sent %q to %s", line, inst.Name), nil
+	}
+	release, err := requireStopped(s, inst, "ops add")
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	added, err := players.AddPlayer(ctx, inst, minecraft.ListOps, name, level)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("made %s an operator of %s at level %d (%s)", added.Name, inst.Name, added.Level, added.UUID), nil
+}
+
+// removeOperator removes one operator through the console or the file.
+func removeOperator(s *store.Store, inst instance.Instance, players game.PlayerStore, name string) (string, error) {
+	name, err := commandPlayer(name)
+	if err != nil {
+		return "", err
+	}
+	if runningNow(s, inst) {
+		line := "deop " + name
+		if err := sendConsole(inst, line); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("sent %q to %s", line, inst.Name), nil
+	}
+	release, err := requireStopped(s, inst, "ops remove")
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	removed, err := players.RemovePlayer(inst, minecraft.ListOps, name)
+	if err != nil {
+		return "", err
+	}
+	if !removed {
+		return "", fmt.Errorf("%s is not an operator of %s", name, inst.Name)
+	}
+	return fmt.Sprintf("removed %s from the operators of %s", name, inst.Name), nil
 }
 
 // setWhitelist stores the switch the server reads at startup.
