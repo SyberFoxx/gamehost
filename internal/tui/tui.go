@@ -186,13 +186,20 @@ type FileBackend struct {
 type Mods struct {
 	Workshop []string
 	Enabled  []string
-	// Folder says the game loads jars from a mods folder instead of an id list.
+	// Folder says the game loads mods from a folder instead of an id list.
 	Folder bool
-	// Files lists those jars, empty for the id-list games.
+	// Files lists those mods, empty for the id-list games.
 	Files []ModFile
+	// Search, Updates and Import say the game has a mod index, an update
+	// check and pack import; the screen hides those actions when false.
+	Search, Updates, Import bool
+	// Versions says `mods add` takes an exact version.
+	Versions bool
+	// AddHint is the help line of the add form; empty uses the jar hint.
+	AddHint string
 }
 
-// ModFile is one jar a folder-based game loads.
+// ModFile is one file or folder a folder-based game loads.
 type ModFile struct {
 	File    string
 	ID      string

@@ -6,6 +6,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/syberfoxx/gamehost/internal/corekeeper"
+	"github.com/syberfoxx/gamehost/internal/game"
+	"github.com/syberfoxx/gamehost/internal/games"
+	"github.com/syberfoxx/gamehost/internal/instance"
 	"github.com/syberfoxx/gamehost/internal/tui"
 )
 
@@ -34,7 +38,23 @@ func lobbyMods(name string) (tui.Mods, error) {
 				Status:  file.Status,
 			})
 		}
-		return tui.Mods{Folder: true, Files: out}, nil
+
+		driver, err := games.Lookup(inst.Game)
+		if err != nil {
+			return tui.Mods{}, err
+		}
+		mods := tui.Mods{Folder: true, Files: out}
+		_, mods.Search = driver.Runner.(game.ModFinder)
+		_, mods.Updates = driver.Runner.(game.ModUpdater)
+		_, mods.Import = driver.Runner.(game.PackImporter)
+		switch inst.Game {
+		case instance.GameMinecraft:
+			mods.Versions = true
+			mods.AddHint = "a Modrinth slug or URL, or the path of a jar"
+		case instance.GameCoreKeeper:
+			mods.AddHint = "the path of a mod .zip or a folder with " + corekeeper.ManifestFile
+		}
+		return mods, nil
 	case !errors.Is(managerErr, errNoModManager):
 		return tui.Mods{}, managerErr
 	}
@@ -69,7 +89,7 @@ func lobbyModAdd(name, ref, version string, workshop bool) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("mods add: %w", err)
 		}
-		text := fmt.Sprintf("added %s %s -> %s", result.Name, result.Version, result.File)
+		text := fmt.Sprintf("added %s -> %s", installLabel(result), result.File)
 		if len(result.Dependencies) > 0 {
 			text += "\ndependencies: " + strings.Join(result.Dependencies, ", ")
 		}

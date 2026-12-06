@@ -1174,8 +1174,12 @@ func TestModsCommands(t *testing.T) {
 	if _, err := runArgs(t, "create", "corekeeper"); err != nil {
 		t.Fatalf("create corekeeper: %v", err)
 	}
-	if _, err := runArgs(t, "mods", "list", "corekeeper"); err == nil {
-		t.Fatal("mods list accepted Core Keeper")
+	out, err = runArgs(t, "mods", "list", "corekeeper")
+	if err != nil {
+		t.Fatalf("mods list corekeeper: %v", err)
+	}
+	if !strings.Contains(out, "no mods installed") {
+		t.Errorf("empty Core Keeper list =\n%s", out)
 	}
 }
 

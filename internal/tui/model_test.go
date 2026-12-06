@@ -1163,7 +1163,7 @@ func TestModsFolderView(t *testing.T) {
 	t.Parallel()
 
 	m := newMods(context.Background(), ModsBackend{}, Item{Name: "mc"}).(*mods)
-	m.Update(modsMsg{list: Mods{Folder: true, Files: []ModFile{
+	m.Update(modsMsg{list: Mods{Folder: true, Search: true, Updates: true, Import: true, Versions: true, Files: []ModFile{
 		{File: "jei.jar", ID: "jei", Version: "1.0.0", Side: "both", Status: "ok"},
 	}}})
 
@@ -1180,7 +1180,7 @@ func TestModsFolderAddAsksVersion(t *testing.T) {
 	t.Parallel()
 
 	m := newMods(context.Background(), ModsBackend{}, Item{Name: "mc"}).(*mods)
-	m.Update(modsMsg{list: Mods{Folder: true}})
+	m.Update(modsMsg{list: Mods{Folder: true, Versions: true}})
 
 	msg := m.key(press("a"))()
 	push, ok := msg.(pushMsg)
@@ -1237,7 +1237,7 @@ func TestModsFolderUpdates(t *testing.T) {
 	t.Parallel()
 
 	m := newMods(context.Background(), ModsBackend{}, Item{Name: "mc"}).(*mods)
-	m.Update(modsMsg{list: Mods{Folder: true}})
+	m.Update(modsMsg{list: Mods{Folder: true, Updates: true}})
 
 	msg := m.key(press("u"))()
 	push, ok := msg.(pushMsg)
@@ -1269,7 +1269,7 @@ func TestModsFolderShowsUpdateNotice(t *testing.T) {
 		},
 	}
 	m := newMods(context.Background(), backend, Item{Name: "mc"}).(*mods)
-	_, cmd := m.Update(modsMsg{list: Mods{Folder: true, Files: []ModFile{{File: "jei.jar"}}}})
+	_, cmd := m.Update(modsMsg{list: Mods{Folder: true, Updates: true, Files: []ModFile{{File: "jei.jar"}}}})
 	if cmd == nil {
 		t.Fatal("the list did not start the update notice")
 	}
@@ -1342,7 +1342,7 @@ func TestModsFolderImportForm(t *testing.T) {
 	t.Parallel()
 
 	m := newMods(context.Background(), ModsBackend{}, Item{Name: "mc"}).(*mods)
-	m.Update(modsMsg{list: Mods{Folder: true}})
+	m.Update(modsMsg{list: Mods{Folder: true, Import: true}})
 
 	msg := m.key(press("i"))()
 	push, ok := msg.(pushMsg)
@@ -1351,6 +1351,56 @@ func TestModsFolderImportForm(t *testing.T) {
 	}
 	if form, ok := push.screen.(*form); !ok || len(form.fields) != 1 {
 		t.Errorf("the import form is not the pack path form")
+	}
+}
+
+// covers a folder game without an index: only the actions it has are offered
+func TestModsFolderWithoutIndex(t *testing.T) {
+	t.Parallel()
+
+	hint := "the path of a mod .zip"
+	m := newMods(context.Background(), ModsBackend{}, Item{Name: "ck"}).(*mods)
+	m.Update(modsMsg{list: Mods{Folder: true, AddHint: hint, Files: []ModFile{{File: "CoreLib"}}}})
+
+	for _, key := range []string{"s", "u", "i"} {
+		if cmd := m.key(press(key)); cmd != nil {
+			t.Errorf("%q opened an action the game does not have", key)
+		}
+	}
+	view := m.View(120, 40)
+	if strings.Contains(view, "search") || strings.Contains(view, "updates") {
+		t.Errorf("the view offers unavailable actions:\n%s", view)
+	}
+
+	keys := map[string]bool{}
+	for _, key := range m.Keys() {
+		keys[key.Key] = true
+	}
+	for _, want := range []string{"a", "d", "r"} {
+		if !keys[want] {
+			t.Errorf("Keys() is missing %q", want)
+		}
+	}
+	for _, gone := range []string{"s", "u", "i"} {
+		if keys[gone] {
+			t.Errorf("Keys() offers %q", gone)
+		}
+	}
+
+	msg := m.key(press("a"))()
+	push, ok := msg.(pushMsg)
+	if !ok {
+		t.Fatalf("a did not push a form: %T", msg)
+	}
+	form, ok := push.screen.(*form)
+	if !ok {
+		t.Fatalf("pushed %T, want a form", push.screen)
+	}
+	if len(form.fields) != 1 {
+		t.Fatalf("fields = %d, want only the path", len(form.fields))
+	}
+	if form.fields[0].help != hint {
+		t.Errorf("help = %q, want %q", form.fields[0].help, hint)
 	}
 }
 
