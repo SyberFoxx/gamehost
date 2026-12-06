@@ -66,3 +66,6 @@ commits on the branch, one pull request.
   search, updates, pack import and the version field when the game has them.
 - L8. T5 done: `go vet ./...` and `go test -race ./...` are green, and the live server loaded the
   installed mod. The delivery is commit a527d7a on `feat/corekeeper-mods`.
+- L9. An install replaces not only the folder with the same slug but any folder carrying the same
+  manifest name, so a manual install under another name cannot leave two copies loading. The driver
+  test covers it.

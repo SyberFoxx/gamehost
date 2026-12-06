@@ -180,8 +180,17 @@ func removeModDir(dir, folder string) (string, error) {
 	return folder, nil
 }
 
+// movedFolder is one existing folder set aside while the new one takes its place.
+type movedFolder struct {
+	from string
+	to   string
+}
+
 // placeMod moves a staged mod into its folder, replacing an earlier install
-// in one step. The old folder only disappears after the new one is in place.
+// in one step. The folder with the same slug and any other folder carrying
+// the same manifest name are set aside first, so a manual install cannot
+// leave two copies loading, and the old folders only disappear after the new
+// one is in place.
 func placeMod(inst instance.Instance, temp string, manifest Manifest, fallback string) (game.ModInstall, error) {
 	dir := ModsPath(inst)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -197,35 +206,64 @@ func placeMod(inst instance.Instance, temp string, manifest Manifest, fallback s
 	}
 	target := filepath.Join(dir, slug)
 
-	assets := filepath.Dir(dir)
-	backup := ""
-	if _, err := os.Stat(target); err == nil {
-		backup = filepath.Join(assets, ".mods-old-"+filepath.Base(temp))
-		if err := os.Rename(target, backup); err != nil {
-			return game.ModInstall{}, fmt.Errorf("replace %s: %w", slug, err)
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	folders := []string{target}
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return game.ModInstall{}, err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		folder := filepath.Join(dir, entry.Name())
+		if folder == target {
+			continue
+		}
+		if other, err := ReadManifest(folder); err == nil && strings.EqualFold(other.Name, manifest.Name) {
+			folders = append(folders, folder)
+		}
+	}
+
+	assets := filepath.Dir(dir)
+	var moved []movedFolder
+	restore := func() {
+		for i := len(moved) - 1; i >= 0; i-- {
+			_ = os.Rename(moved[i].to, moved[i].from)
+		}
+	}
+	for i, folder := range folders {
+		if _, err := os.Stat(folder); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			restore()
+			return game.ModInstall{}, err
+		}
+		backup := filepath.Join(assets, fmt.Sprintf(".mods-old-%s-%d", filepath.Base(temp), i))
+		if err := os.Rename(folder, backup); err != nil {
+			restore()
+			return game.ModInstall{}, fmt.Errorf("replace %s: %w", filepath.Base(folder), err)
+		}
+		moved = append(moved, movedFolder{from: folder, to: backup})
 	}
 
 	if err := os.Rename(temp, target); err != nil {
-		if backup != "" {
-			_ = os.Rename(backup, target)
-		}
+		restore()
 		return game.ModInstall{}, fmt.Errorf("install %s: %w", slug, err)
 	}
 
-	result := game.ModInstall{
-		File:    slug,
-		Name:    manifest.Name,
-		Version: manifest.Version,
-		Note:    "a client-only mod can keep the dedicated server from starting; dependencies are not installed automatically",
+	replaced := make([]string, 0, len(moved))
+	for _, folder := range moved {
+		replaced = append(replaced, filepath.Base(folder.from))
+		_ = os.RemoveAll(folder.to)
 	}
-	if backup != "" {
-		result.Replaced = []string{slug}
-		_ = os.RemoveAll(backup)
-	}
-	return result, nil
+	return game.ModInstall{
+		File:     slug,
+		Name:     manifest.Name,
+		Version:  manifest.Version,
+		Replaced: replaced,
+		Note:     "a client-only mod can keep the dedicated server from starting; dependencies are not installed automatically",
+	}, nil
 }
 
 // modSlug turns a mod name into a readable folder name.

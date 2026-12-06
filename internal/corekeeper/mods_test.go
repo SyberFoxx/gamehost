@@ -143,6 +143,47 @@ func TestInstallModFromFolderAndReplace(t *testing.T) {
 	}
 }
 
+// covers replacing a manual install that used another folder name
+func TestInstallModReplacesSameNameFolder(t *testing.T) {
+	inst := testInstance(t)
+	manual := filepath.Join(ModsPath(inst), "corelib")
+	if err := os.MkdirAll(manual, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(manual, ManifestFile), []byte(`{"name":"CoreLib","version":"0.9.0"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(manual, "old.dll"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	zipPath := filepath.Join(t.TempDir(), "corelib.zip")
+	writeModZip(t, zipPath, map[string]string{
+		"ModManifest.json": `{"name":"CoreLib","version":"1.0.0"}`,
+		"new.dll":          "new",
+	})
+	result, err := (Runner{}).InstallMod(context.Background(), inst, zipPath, "")
+	if err != nil {
+		t.Fatalf("InstallMod() error = %v", err)
+	}
+	if len(result.Replaced) != 1 || result.Replaced[0] != "corelib" {
+		t.Errorf("Replaced = %v", result.Replaced)
+	}
+	if _, err := os.Stat(manual); !os.IsNotExist(err) {
+		t.Errorf("the manual folder survived: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(ModsPath(inst), "CoreLib", "old.dll")); !os.IsNotExist(err) {
+		t.Errorf("the old content survived: %v", err)
+	}
+	entries, err := os.ReadDir(ModsPath(inst))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("the mods folder has %d entries, want one", len(entries))
+	}
+}
+
 // covers the refusal of a zip entry that escapes the mod folder
 func TestInstallModRejectsEscapingEntry(t *testing.T) {
 	inst := testInstance(t)
