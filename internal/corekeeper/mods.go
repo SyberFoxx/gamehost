@@ -262,7 +262,7 @@ func placeMod(inst instance.Instance, temp string, manifest Manifest, fallback s
 		Name:     manifest.Name,
 		Version:  manifest.Version,
 		Replaced: replaced,
-		Note:     "a client-only mod can keep the dedicated server from starting; dependencies are not installed automatically",
+		Note:     "the server and every client must run the same mods; a client-only mod can keep the dedicated server from starting; dependencies are not installed automatically",
 	}, nil
 }
 

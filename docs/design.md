@@ -341,7 +341,8 @@ version scheme changed since the driver was first planned:
   previous mod. A folder carrying the same manifest name under another name is replaced as well, so a
   manual install cannot leave two copies loading. `--version` is refused because the file carries its
   own version, and the lobby hides search, updates, pack import and the version field, which the game
-  does not have.
+  does not have. The add note says the server and every client must run the same mods, because a
+  dedicated server sends nothing to the players.
 - NeoForge and Forge install through their own installer, run once as
   `java -jar <installer> --installServer .`: it writes `libraries/`, `run.sh`, `run.bat` and
   `user_jvm_args.txt`, and the launch is `java <heap> @user_jvm_args.txt @<args file> nogui`. Those

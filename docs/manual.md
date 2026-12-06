@@ -125,9 +125,10 @@ gamehost mods remove partidita CoreLib
 ```
 
 `mods add` acepta un `.zip` —con `ModManifest.json` en la raíz o dentro de una única carpeta— o una
-carpeta; el servidor tiene que estar parado y un mod que ya estaba se reemplaza en un solo paso. Un mod
-solo de cliente puede impedir que arranque el servidor y las dependencias no se instalan solas: mirá la
-página del mod antes de agregarlo.
+carpeta; el servidor tiene que estar parado y un mod que ya estaba se reemplaza en un solo paso. El
+servidor y **todos** los jugadores tienen que tener los mismos mods y las mismas versiones: el dedicado
+no les manda nada a los clientes. Un mod solo de cliente puede impedir que arranque el servidor y las
+dependencias no se instalan solas: mirá la página del mod antes de agregarlo.
 
 No hay búsqueda ni descarga automática porque la API de mod.io pide una clave de usuario y sin ella
 responde `401`. Descargá el `.zip` desde <https://mod.io/g/corekeeper> y pasalo a `mods add`. En el TUI,

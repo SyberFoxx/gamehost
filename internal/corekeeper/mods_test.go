@@ -73,7 +73,7 @@ func TestInstallModFromZip(t *testing.T) {
 	if len(result.Replaced) != 0 {
 		t.Errorf("Replaced = %v", result.Replaced)
 	}
-	if !strings.Contains(result.Note, "client-only") {
+	if !strings.Contains(result.Note, "client-only") || !strings.Contains(result.Note, "same mods") {
 		t.Errorf("Note = %q", result.Note)
 	}
 	for _, want := range []string{"CoreLib.dll", "config/main.json"} {

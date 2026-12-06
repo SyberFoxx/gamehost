@@ -19,8 +19,9 @@ commits on the branch, one pull request.
   escape the target are refused, and an install that fails leaves the previous mod untouched.
 - **S3.** `gamehost mods remove <server> <folder|name>` drops one mod folder and requires a stopped
   server. An unknown name is an error and names the folder that was searched.
-- **S4.** `mods add` reports the honest caveats: a client-only mod can keep the dedicated server
-  from starting, and dependencies are not installed automatically. `--version` is refused because
+- **S4.** `mods add` reports the honest caveats: the server and every client must run the same mods,
+  a client-only mod can keep the dedicated server from starting, and dependencies are not installed
+  automatically. `--version` is refused because
   the local `.zip` or folder carries its own version, and `mods search`, `mods outdated` and
   `mods import` say the game has no index instead of inventing one.
 - **S5.** The lobby `Mods` screen lists, adds (from a `.zip` or folder path) and removes Core Keeper
@@ -69,3 +70,6 @@ commits on the branch, one pull request.
 - L9. An install replaces not only the folder with the same slug but any folder carrying the same
   manifest name, so a manual install under another name cannot leave two copies loading. The driver
   test covers it.
+- L10. The Fast Auto Fishing Workshop mod (internal name `mikufish`) installed on the real server
+  makes the same-mods rule concrete: its README says "install on the host/server and all clients"
+  and its scripts run on client and server. The add note now says that rule first.
