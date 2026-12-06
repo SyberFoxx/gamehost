@@ -90,6 +90,9 @@ func lobbyBackend() tui.Backend {
 			Outdated: lobbyModOutdated,
 			Import:   lobbyModImport,
 		},
+		Console: tui.ConsoleBackend{
+			Send: lobbyConsoleSend,
+		},
 		Players: tui.PlayerBackend{
 			List:         lobbyPlayers,
 			AddWhitelist: func(name, player string) (string, error) { return lobbyPlayerAdd(name, "whitelist", player) },

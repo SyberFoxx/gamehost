@@ -13,10 +13,15 @@ import (
 
 // minecraftModsInstance creates one Forge instance on disk without the network.
 func minecraftModsInstance(t *testing.T) instance.Instance {
+	return minecraftModsInstanceNamed(t, "mc")
+}
+
+// minecraftModsInstanceNamed creates one Forge instance with the given name.
+func minecraftModsInstanceNamed(t *testing.T, name string) instance.Instance {
 	t.Helper()
 
-	layout := store.New(os.Getenv("GAMEHOST_HOME")).Layout("mc")
-	inst, err := instance.New("mc", instance.Options{
+	layout := store.New(os.Getenv("GAMEHOST_HOME")).Layout(name)
+	inst, err := instance.New(name, instance.Options{
 		Game:                instance.GameMinecraft,
 		MaxPlayers:          8,
 		Port:                25565,

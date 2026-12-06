@@ -15,6 +15,7 @@ const (
 	actStart action = iota
 	actStop
 	actLogs
+	actConsole
 	actBackup
 	actDetails
 	actSettings
@@ -46,6 +47,7 @@ var menuLines = []menuLine{
 	{action: actStart, label: "Start", hint: "run it in the background"},
 	{action: actStop, label: "Stop", hint: "wait for a clean save"},
 	{action: actLogs, label: "Logs", hint: "read and follow the newest log"},
+	{action: actConsole, label: "Console", hint: "send commands to the running server"},
 	{action: actBackup, label: "Backup", hint: "archive the world now"},
 	{header: true, label: "instance"},
 	{action: actDetails, label: "Details", hint: "phase, pid, join code, paths"},
@@ -224,6 +226,8 @@ func (l *lobby) activate() tea.Cmd {
 		return push(newBackupForm(l.ctx, l.backend.Server, item))
 	case actLogs:
 		return push(newLogs(l.ctx, l.backend.Logs, item.Name))
+	case actConsole:
+		return push(newConsole(l.ctx, l.backend.Console, l.backend.Logs, item))
 	case actDetails:
 		return l.show(item.Name)
 	case actSettings:

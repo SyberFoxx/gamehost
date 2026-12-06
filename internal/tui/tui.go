@@ -142,6 +142,7 @@ type Backend struct {
 	Admins    AdminBackend
 	Mods      ModsBackend
 	Players   PlayerBackend
+	Console   ConsoleBackend
 	Service   ServiceBackend
 	Env       EnvBackend
 	Panel     PanelBackend
@@ -221,6 +222,11 @@ type Players struct {
 	Whitelist []Player
 	Ops       []Player
 	Enabled   bool
+}
+
+// ConsoleBackend sends one command to a running server.
+type ConsoleBackend struct {
+	Send func(name, command string) (string, error)
 }
 
 // PlayerBackend manages the whitelist and the operators of a server.
@@ -331,6 +337,7 @@ func (b Backend) validate() error {
 	need("Players.AddOp", b.Players.AddOp != nil)
 	need("Players.Remove", b.Players.Remove != nil)
 	need("Players.Whitelist", b.Players.Whitelist != nil)
+	need("Console.Send", b.Console.Send != nil)
 	need("Service.Status", b.Service.Status != nil)
 	need("Service.Install", b.Service.Install != nil)
 	need("Service.Uninstall", b.Service.Uninstall != nil)

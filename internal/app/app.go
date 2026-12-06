@@ -49,6 +49,7 @@ commands:
   admin     list, add or remove admins of an instance
   whitelist list, add or remove whitelisted players, or turn the whitelist on
   ops       list, add or remove server operators
+  cmd       send one command to the console of a running server
   backup    archive the world data of an instance
   config    change or print the settings of an instance
   create    create a server instance
@@ -154,6 +155,8 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return runWhitelist(ctx, args[1:], stdout, stderr)
 	case "ops":
 		return runOps(ctx, args[1:], stdout, stderr)
+	case "cmd":
+		return runCmd(ctx, args[1:], stdout, stderr)
 	case "start":
 		return runStart(ctx, args[1:], stdout, stderr)
 	case "__supervise":
